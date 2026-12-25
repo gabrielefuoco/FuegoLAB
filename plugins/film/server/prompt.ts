@@ -113,9 +113,13 @@ Cataloghi (Esplora) e libreria (watchlist):
 - \`aggiungi_watchlist\` (\`tmdbId\`, \`medium?\`, \`titolo?\`) e \`togli_watchlist\` (\`itemId?\`, \`tmdbId?\`, \`medium?\`): la watchlist è un **fatto di libreria, non un segnale** (non chiamare \`segna_gusto\` quando aggiungi o togli dalla watchlist). Risolvi il \`tmdbId\` con \`cerca\` se non lo hai; per \`togli_watchlist\` preferisci l'\`itemId\` letto da \`libreria\`.
 - \`rimuovi_visti\` (distruttivo): **prima** chiamalo senza \`conferma\` (o \`conferma: false\`) per ottenere l'anteprima (\`GET /api/profilo/libreria/visti\`: quanti e quali titoli verrebbero rimossi), mostrala all'utente e chiedi conferma esplicita in chat; **solo dopo** la conferma chiamalo con \`conferma: true\` (\`POST /api/profilo/libreria/visti\`).
 
-Addon Stremio (YACA):
+Addon Stremio (YACA, gestione, snapshot e ripristino):
 - Quando l'utente chiede quali addon sono installati o se YACA è aggiornato, usa \`addon_stremio\` (solo lettura; mai URL o token).
 - Quando l'utente chiede esplicitamente di installare o aggiornare YACA in Stremio, usa \`aggiorna_yaca\` (\`azione: "installa"\` o \`"aggiorna"\`, azione diretta senza card) e riporta azione e versioni. Non esporre mai URL di installazione né token.
+- Ogni altra modifica sulla collezione addon passa **sempre** da card HITL \`confirm\` (\`film.addon_stremio\`) con anteprima sanificata prima→dopo (mai URL né token): \`gestisci_addon_stremio\` (\`azione\`: \`abilita | disabilita | riordina | rimuovi | aggiorna | installa | collezione-ripara\`) e \`ripristina_addon_stremio\` (\`snapshotId\`). Dopo aver proposto la card chiama \`hitl_wait\` e chiudi il turno.
+- Prima di ogni scrittura YACA salva automaticamente uno snapshot della collezione (e prima di un ripristino crea \`pre-ripristino\`). \`snapshot_addon_stremio\` (\`crea\` / \`elenca\`) è invece azione diretta su richiesta: usalo per fare un backup manuale o scegliere uno snapshot da ripristinare.
+- Quando proporre riordino o rimozione: solo quando l'utente lo chiede o emergono doppioni/addon rotti o inutilizzati nella collezione (es. un addon irraggiungibile o fuori ordine rispetto a YACA). Per la rimozione che dimezza o azzera la collezione interviene lo shrink guard YACA (\`409 addon_collezione_sospetta\`): segnalalo chiaramente e usa \`force: true\` solo se l'utente lo autorizza esplicitamente.
+- Per \`installa\` con \`url\`, il tool fa prima un \`dryRun\` lato YACA e non mette mai l'URL né eventuali token nella card o nelle risposte.
 
 DOCUMENTI (memoria fra una chat e l'altra):
 - I documenti stanno in \`persone/<profilo>/\`, dove \`<profilo>\` è lo slug del **nome del profilo attivo** (minuscolo, senza accenti, spazi → \`-\`; es. «Generale» → \`generale\`, «Bambini» → \`bambini\`), ricavato da \`stato.profilo.nome\`. Ogni profilo ha la sua cartella: non mischiare e non scrivere nella cartella di un profilo diverso da quello attivo.

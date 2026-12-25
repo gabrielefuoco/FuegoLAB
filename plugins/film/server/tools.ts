@@ -42,6 +42,7 @@ import {
   FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
   FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
   FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
+  FILM_STREMIO_ADDON_ACTION_TYPE,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
@@ -54,6 +55,7 @@ import {
   filmRemoveStremioItemDedupeKey,
   filmRepairStremioLibraryDedupeKey,
   filmRestoreStremioLibraryDedupeKey,
+  filmStremioAddonDedupeKey,
   filmVotesDedupeKey,
   type FilmChangeProfileTypePayload,
   type FilmDeleteProfilePayload,
@@ -64,9 +66,20 @@ import {
   type FilmRemoveStremioItemPayload,
   type FilmRepairStremioLibraryPayload,
   type FilmRestoreStremioLibraryPayload,
+  type FilmStremioAddonPayload,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
+import {
+  YACA_STREMIO_ADDON_ID,
+  sanitizeAddonHealthItem,
+  sanitizeAddonHost,
+  sanitizeAddonListResponse,
+  sanitizeAddonMessage,
+  sanitizeSnapshotItem,
+  storePendingAddonInstallUrl,
+  violaShrinkGuard,
+} from "./stremioAddon";
 import {
   collectCureRowIds,
   extractEffectiveRowOrder,
@@ -171,6 +184,9 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   ripara_libreria_stremio: "Analizzo la libreria Stremio...",
   snapshot_libreria_stremio: "Gestisco snapshot della libreria Stremio...",
   ripristina_libreria_stremio: "Preparo conferma ripristino libreria Stremio...",
+  gestisci_addon_stremio: "Preparo conferma gestione addon Stremio...",
+  snapshot_addon_stremio: "Gestisco snapshot addon Stremio...",
+  ripristina_addon_stremio: "Preparo conferma ripristino snapshot addon...",
 };
 
 const DEFAULT_SEEDS_LIMIT = 50;
@@ -1439,7 +1455,6 @@ const UpdateYacaAddonParamsSchema = Type.Object({
   ),
 });
 
-
 const StremioLibraryParamsSchema = Type.Object({
   soloSospetti: Type.Optional(
     Type.Boolean({
@@ -1569,6 +1584,92 @@ const RestoreStremioLibraryParamsSchema = Type.Object({
   ),
 });
 
+const ManageStremioAddonParamsSchema = Type.Object({
+  azione: Type.Union(
+    [
+      Type.Literal("abilita"),
+      Type.Literal("disabilita"),
+      Type.Literal("riordina"),
+      Type.Literal("rimuovi"),
+      Type.Literal("aggiorna"),
+      Type.Literal("installa"),
+      Type.Literal("collezione-ripara"),
+    ],
+    {
+      description:
+        "Operazione da proporre: abilita, disabilita, riordina, rimuovi, aggiorna, installa oppure collezione-ripara (ripara una collezione corrotta `addons: null`).",
+    },
+  ),
+  id: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description:
+        "Identificativo manifest (`manifest.id`) dell'addon. Obbligatorio per abilita/disabilita/riordina/rimuovi/aggiorna; opzionale per installa (default: addon YACA).",
+    }),
+  ),
+  url: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 2048,
+      description:
+        "Solo per `azione: \"installa\"`: URL del manifest da validare con `dryRun` lato YACA. NON viene mai salvata nella card né esposta nelle risposte.",
+    }),
+  ),
+  ordine: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "Solo per `azione: \"riordina\"`: nuova posizione 0-based nella collezione (`0..n-1`).",
+    }),
+  ),
+  force: Type.Optional(
+    Type.Boolean({
+      description:
+        "Solo per `azione: \"rimuovi\"`: true per autorizzare il superamento dello shrink guard (`addon_collezione_sospetta`) quando la rimozione dimezza o azzera la collezione.",
+    }),
+  ),
+  motivo: Type.Optional(
+    Type.String({
+      maxLength: 280,
+      description: "Motivo sintetico mostrato nella card di conferma (senza URL o token).",
+    }),
+  ),
+});
+
+const SnapshotStremioAddonParamsSchema = Type.Object({
+  azione: Type.Union([Type.Literal("crea"), Type.Literal("elenca")], {
+    description: "`crea` salva subito uno snapshot della collezione addon; `elenca` mostra gli snapshot sanificati salvati.",
+  }),
+  causa: Type.Optional(
+    Type.String({
+      maxLength: 120,
+      description: "Solo per `crea`: nota breve sulla causa dello snapshot (default: \"manuale\").",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: 50,
+      description: "Solo per `elenca`: numero massimo di snapshot da restituire (default: 20, max: 50).",
+    }),
+  ),
+});
+
+const RestoreStremioAddonParamsSchema = Type.Object({
+  snapshotId: Type.String({
+    minLength: 1,
+    maxLength: 120,
+    description: "Identificativo dello snapshot addon da ripristinare (letto da `snapshot_addon_stremio`).",
+  }),
+  motivo: Type.Optional(
+    Type.String({
+      maxLength: 280,
+      description: "Motivo sintetico mostrato nella card di conferma.",
+    }),
+  ),
+});
+
 /** Sanitizza un singolo item di libreria Stremio (mai URL, token, authKey o `dati`). */
 function sanitizeStremioLibraryItem(raw: unknown): Record<string, unknown> {
   const item = asRecord(raw);
@@ -1626,7 +1727,6 @@ function sanitizeStremioRepairChanges(
     .filter((entry): entry is { id: string; campi: string[] } => entry !== null);
   return { modifiche, troncato: list.length > STREMIO_REPAIR_PREVIEW_MAX_ITEMS };
 }
-
 export interface FilmToolsDeps {
   yaca: YacaClient;
   detail?: FilmDetailService;
@@ -8298,6 +8398,559 @@ export function createTools(
           });
         } catch (err) {
           return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "gestisci_addon_stremio",
+      label: FILM_TOOL_LABELS.gestisci_addon_stremio!,
+      description:
+        "Propone una card di conferma HITL (`confirm`, `film.addon_stremio`) per modificare la collezione addon Stremio: `abilita`, `disabilita`, `riordina`, `rimuovi`, `aggiorna`, `installa` (YACA o URL esterna validata con `dryRun`) o `collezione-ripara`. NON scrive mai direttamente: mostra anteprima sanificata prima→dopo (mai URL/token) e aspetta la decisione dell'utente con `hitl_wait`.",
+      parameters: ManageStremioAddonParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof ManageStremioAddonParamsSchema>,
+      ) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+
+        const { azione } = params;
+        const addonId = params.id?.trim() || "";
+        const rawUrl = params.url?.trim() || "";
+        const motivo = params.motivo?.trim()
+          ? sanitizeAddonMessage(params.motivo.trim()).slice(0, 280)
+          : undefined;
+
+        try {
+          if (azione === "installa") {
+            let payload: FilmStremioAddonPayload;
+            if (rawUrl) {
+              const dryRes = asRecord(
+                await yaca.requestForInstance(
+                  instanceId,
+                  "/api/agent/v1/stremio/addon/installa",
+                  {
+                    method: "POST",
+                    body: JSON.stringify({ url: rawUrl, dryRun: true }),
+                  },
+                ),
+              );
+              const anteprima = asRecord(dryRes.anteprima);
+              const previewId = asString(anteprima.id) ?? (addonId || "addon");
+              const previewNome = asString(anteprima.nome) ?? previewId;
+              const previewVersione = asString(anteprima.versione);
+              const previewHost = sanitizeAddonHost(anteprima.host);
+              const giaInstallato = anteprima.giaInstallato === true;
+              const azioneInstallazione =
+                anteprima.azione === "aggiorna" || giaInstallato
+                  ? "aggiorna"
+                  : "installa";
+              // L'URL resta solo in memoria lato server dietro un riferimento opaco.
+              const richiestaId = storePendingAddonInstallUrl(instanceId, rawUrl);
+              payload = {
+                title: giaInstallato
+                  ? `Aggiorna addon "${previewNome}"`
+                  : `Installa addon "${previewNome}"`,
+                azione: "installa",
+                addonId: previewId,
+                nome: previewNome,
+                host: previewHost,
+                versioneNuova: previewVersione,
+                giaInstallato,
+                azioneInstallazione,
+                richiestaId,
+                ...(motivo ? { motivo } : {}),
+              };
+            } else {
+              if (addonId && addonId !== YACA_STREMIO_ADDON_ID) {
+                return textResult({
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  message: `Per installare un addon esterno serve \`url\`; senza \`url\` è supportato solo YACA (\`${YACA_STREMIO_ADDON_ID}\`).`,
+                });
+              }
+              let yacaStatus: ReturnType<typeof sanitizeAddonListResponse>["yaca"] = null;
+              let totaleAddon: number | undefined;
+              try {
+                const list = sanitizeAddonListResponse(
+                  await yaca.requestForInstance(
+                    instanceId,
+                    "/api/agent/v1/stremio/addon",
+                    { method: "GET" },
+                  ),
+                );
+                yacaStatus = list.yaca;
+                totaleAddon = list.addon.length;
+              } catch {
+                // La card può comunque essere proposta usando l'id noto di YACA.
+              }
+              const giaInstallato = yacaStatus?.installato === true;
+              payload = {
+                title: giaInstallato
+                  ? "Aggiorna addon YACA"
+                  : "Installa addon YACA",
+                azione: "installa",
+                addonId: YACA_STREMIO_ADDON_ID,
+                nome: "YACA",
+                versione: yacaStatus?.versioneInstallata ?? null,
+                versioneNuova: yacaStatus?.versioneUltima ?? null,
+                giaInstallato,
+                azioneInstallazione: giaInstallato ? "aggiorna" : "installa",
+                ...(totaleAddon !== undefined ? { totaleAddon } : {}),
+                ...(motivo ? { motivo } : {}),
+              };
+            }
+
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_STREMIO_ADDON_ACTION_TYPE,
+              payload,
+              filmStremioAddonDedupeKey(payload),
+            );
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              azione: "installa",
+              addonId: payload.addonId,
+              nome: payload.nome,
+              host: payload.host ?? null,
+              versione: payload.versione ?? null,
+              versioneNuova: payload.versioneNuova ?? null,
+              giaInstallato: payload.giaInstallato === true,
+              azioneInstallazione: payload.azioneInstallazione,
+              summary: `Card di conferma inviata per ${payload.giaInstallato ? "aggiornare" : "installare"} "${payload.nome}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            });
+          }
+
+          if (azione === "collezione-ripara") {
+            const list = sanitizeAddonListResponse(
+              await yaca.requestForInstance(
+                instanceId,
+                "/api/agent/v1/stremio/addon",
+                { method: "GET" },
+              ),
+            );
+            const payload: FilmStremioAddonPayload = {
+              title: "Ripara collezione addon Stremio",
+              azione: "collezione-ripara",
+              totaleAddon: list.addon.length,
+              totaleDopo: 0,
+              collezioneCorrotta: list.collezioneCorrotta,
+              ...(motivo ? { motivo } : {}),
+            };
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_STREMIO_ADDON_ACTION_TYPE,
+              payload,
+              filmStremioAddonDedupeKey(payload),
+            );
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              azione: "collezione-ripara",
+              collezioneCorrotta: list.collezioneCorrotta,
+              totaleAddon: list.addon.length,
+              totaleDopo: 0,
+              summary:
+                "Card di conferma inviata per riparare la collezione addon corrotta (reset a vuota dopo snapshot). Aspetta la decisione dell'utente con `hitl_wait`.",
+            });
+          }
+
+          if (!addonId) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: `Indica \`id\` dell'addon per l'azione \`${azione}\`.`,
+            });
+          }
+
+          const list = sanitizeAddonListResponse(
+            await yaca.requestForInstance(
+              instanceId,
+              "/api/agent/v1/stremio/addon",
+              { method: "GET" },
+            ),
+          );
+          const target = list.addon.find((a) => a.id === addonId);
+          if (!target) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Addon Stremio non trovato: ${addonId}.`,
+            });
+          }
+
+          if (azione === "abilita" || azione === "disabilita") {
+            const abilitatoDopo = azione === "abilita";
+            if (target.abilitato === abilitatoDopo) {
+              return textResult({
+                status: "ok",
+                changed: false,
+                addonId: target.id,
+                nome: target.nome,
+                abilitato: target.abilitato,
+                message: `L'addon "${target.nome}" è già ${abilitatoDopo ? "abilitato" : "disabilitato"}.`,
+              });
+            }
+            const payload: FilmStremioAddonPayload = {
+              title: `${abilitatoDopo ? "Abilita" : "Disabilita"} addon "${target.nome}"`,
+              azione,
+              addonId: target.id,
+              nome: target.nome,
+              host: target.host,
+              versione: target.versione,
+              haConfig: target.haConfig,
+              abilitatoPrima: target.abilitato,
+              abilitatoDopo,
+              ordinePrima: target.ordine,
+              totaleAddon: list.addon.length,
+              ...(motivo ? { motivo } : {}),
+            };
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_STREMIO_ADDON_ACTION_TYPE,
+              payload,
+              filmStremioAddonDedupeKey(payload),
+            );
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              azione,
+              addonId: target.id,
+              nome: target.nome,
+              abilitatoPrima: target.abilitato,
+              abilitatoDopo,
+              summary: `Card di conferma inviata per ${abilitatoDopo ? "abilitare" : "disabilitare"} "${target.nome}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            });
+          }
+
+          if (azione === "riordina") {
+            if (
+              params.ordine === undefined ||
+              !Number.isInteger(params.ordine) ||
+              params.ordine < 0 ||
+              params.ordine >= list.addon.length
+            ) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `\`ordine\` deve essere un intero compreso tra 0 e ${Math.max(0, list.addon.length - 1)}.`,
+              });
+            }
+            if (target.ordine === params.ordine) {
+              return textResult({
+                status: "ok",
+                changed: false,
+                addonId: target.id,
+                nome: target.nome,
+                ordine: target.ordine,
+                message: `L'addon "${target.nome}" è già in posizione ${target.ordine + 1}.`,
+              });
+            }
+            const payload: FilmStremioAddonPayload = {
+              title: `Riordina addon "${target.nome}"`,
+              azione: "riordina",
+              addonId: target.id,
+              nome: target.nome,
+              host: target.host,
+              versione: target.versione,
+              haConfig: target.haConfig,
+              ordinePrima: target.ordine,
+              ordineNuovo: params.ordine,
+              totaleAddon: list.addon.length,
+              ...(motivo ? { motivo } : {}),
+            };
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_STREMIO_ADDON_ACTION_TYPE,
+              payload,
+              filmStremioAddonDedupeKey(payload),
+            );
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              azione: "riordina",
+              addonId: target.id,
+              nome: target.nome,
+              ordinePrima: target.ordine,
+              ordineNuovo: params.ordine,
+              totaleAddon: list.addon.length,
+              summary: `Card di conferma inviata per spostare "${target.nome}" dalla posizione ${target.ordine + 1} alla ${params.ordine + 1}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            });
+          }
+
+          if (azione === "rimuovi") {
+            const totalePrima = list.addon.length;
+            const totaleDopo = Math.max(0, totalePrima - 1);
+            const shrinkGuardRichiesto = violaShrinkGuard(totalePrima, totaleDopo);
+            const force = params.force === true;
+            const payload: FilmStremioAddonPayload = {
+              title: `Rimuovi addon "${target.nome}"`,
+              azione: "rimuovi",
+              addonId: target.id,
+              nome: target.nome,
+              host: target.host,
+              versione: target.versione,
+              haConfig: target.haConfig,
+              ordinePrima: target.ordine,
+              totaleAddon: totalePrima,
+              totaleDopo,
+              force,
+              shrinkGuardRichiesto,
+              ...(motivo ? { motivo } : {}),
+            };
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_STREMIO_ADDON_ACTION_TYPE,
+              payload,
+              filmStremioAddonDedupeKey(payload),
+            );
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              azione: "rimuovi",
+              addonId: target.id,
+              nome: target.nome,
+              totalePrima,
+              totaleDopo,
+              force,
+              shrinkGuardRichiesto,
+              summary: `Card di conferma inviata per rimuovere "${target.nome}" (${totalePrima} → ${totaleDopo})${shrinkGuardRichiesto && !force ? " — attenzione: scatterà lo shrink guard YACA" : ""}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            });
+          }
+
+          // `azione === "aggiorna"`
+          let versioneNuova: string | null = null;
+          try {
+            const salute = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                "/api/agent/v1/stremio/addon/salute",
+                { method: "GET" },
+              ),
+            );
+            const rawHealth = Array.isArray(salute.addon) ? salute.addon : [];
+            const match = rawHealth
+              .map((entry, idx) => sanitizeAddonHealthItem(entry, idx))
+              .find((entry) => entry?.id === target.id);
+            if (match?.ok) {
+              versioneNuova = match.versioneRemota;
+            }
+          } catch {
+            // Il controllo salute è best-effort per l'anteprima versione.
+          }
+
+          const payload: FilmStremioAddonPayload = {
+            title: `Aggiorna addon "${target.nome}"`,
+            azione: "aggiorna",
+            addonId: target.id,
+            nome: target.nome,
+            host: target.host,
+            versione: target.versione,
+            versioneNuova,
+            haConfig: target.haConfig,
+            ordinePrima: target.ordine,
+            totaleAddon: list.addon.length,
+            ...(motivo ? { motivo } : {}),
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_STREMIO_ADDON_ACTION_TYPE,
+            payload,
+            filmStremioAddonDedupeKey(payload),
+          );
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            azione: "aggiorna",
+            addonId: target.id,
+            nome: target.nome,
+            versione: target.versione,
+            versioneNuova,
+            summary: `Card di conferma inviata per aggiornare "${target.nome}"${versioneNuova ? ` (→ v${versioneNuova})` : ""}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(
+            err instanceof YacaApiError
+              ? new YacaApiError({
+                  code: err.code,
+                  message: sanitizeAddonMessage(err.message),
+                  status: err.status,
+                  kind: err.kind,
+                  httpStatus: err.httpStatus,
+                  details: err.details,
+                })
+              : err,
+          );
+        }
+      },
+    },
+
+    {
+      name: "snapshot_addon_stremio",
+      label: FILM_TOOL_LABELS.snapshot_addon_stremio!,
+      description:
+        "Crea o elenca gli snapshot sanificati della collezione addon Stremio (`POST/GET /api/agent/v1/stremio/addon/snapshot`). Azione diretta su richiesta (nessuna card HITL): i dati grezzi con eventuali URL/token non vengono mai esposti.",
+      parameters: SnapshotStremioAddonParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof SnapshotStremioAddonParamsSchema>,
+      ) {
+        return runCall(async (instanceId) => {
+          if (params.azione === "crea") {
+            const causa = params.causa?.trim()
+              ? sanitizeAddonMessage(params.causa.trim()).slice(0, 120)
+              : "manuale";
+            const res = await yaca.requestForInstance(
+              instanceId,
+              "/api/agent/v1/stremio/addon/snapshot",
+              {
+                method: "POST",
+                body: JSON.stringify({ causa }),
+              },
+            );
+            const snapshot = sanitizeSnapshotItem(res);
+            return {
+              status: "ok",
+              azione: "crea",
+              snapshot,
+              message: snapshot
+                ? `Snapshot addon creato: ${snapshot.id}.`
+                : "Snapshot addon creato.",
+            };
+          }
+
+          const limit =
+            typeof params.limit === "number" && Number.isInteger(params.limit)
+              ? Math.max(1, Math.min(50, params.limit))
+              : 20;
+          const res = await yaca.requestForInstance(
+            instanceId,
+            `/api/agent/v1/stremio/addon/snapshot?limit=${encodeURIComponent(String(limit))}`,
+            { method: "GET" },
+          );
+          const rawList = Array.isArray(res)
+            ? res
+            : Array.isArray(asRecord(res).snapshots)
+              ? (asRecord(res).snapshots as unknown[])
+              : [];
+          const snapshots = rawList
+            .map((entry) => sanitizeSnapshotItem(entry))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+          return {
+            status: "ok",
+            azione: "elenca",
+            totale: snapshots.length,
+            snapshots,
+          };
+        });
+      },
+    },
+
+    {
+      name: "ripristina_addon_stremio",
+      label: FILM_TOOL_LABELS.ripristina_addon_stremio!,
+      description:
+        "Propone una card di conferma HITL (`confirm`, `film.addon_stremio` con `azione: \"ripristina\"`) per ripristinare uno snapshot della collezione addon Stremio. NON ripristina direttamente: YACA crea comunque uno snapshot `pre-ripristino` alla conferma. Aspetta la decisione dell'utente con `hitl_wait`.",
+      parameters: RestoreStremioAddonParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof RestoreStremioAddonParamsSchema>,
+      ) {
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const snapshotId = params.snapshotId.trim();
+        if (!snapshotId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `snapshotId` dello snapshot addon da ripristinare.",
+          });
+        }
+        const motivo = params.motivo?.trim()
+          ? sanitizeAddonMessage(params.motivo.trim()).slice(0, 280)
+          : undefined;
+
+        try {
+          const rawSnapshots = await yaca.requestForInstance(
+            instanceId,
+            "/api/agent/v1/stremio/addon/snapshot?limit=50",
+            { method: "GET" },
+          );
+          const list = (
+            Array.isArray(rawSnapshots)
+              ? rawSnapshots
+              : Array.isArray(asRecord(rawSnapshots).snapshots)
+                ? (asRecord(rawSnapshots).snapshots as unknown[])
+                : []
+          )
+            .map((entry) => sanitizeSnapshotItem(entry))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+          const target = list.find((s) => s.id === snapshotId);
+          if (!target) {
+            return textResult({
+              status: "error",
+              code: "non_trovato",
+              httpStatus: 404,
+              message: `Snapshot addon non trovato: ${snapshotId}.`,
+            });
+          }
+
+          let totaleAddon: number | undefined;
+          try {
+            const current = sanitizeAddonListResponse(
+              await yaca.requestForInstance(
+                instanceId,
+                "/api/agent/v1/stremio/addon",
+                { method: "GET" },
+              ),
+            );
+            totaleAddon = current.addon.length;
+          } catch {
+            // Se la collezione corrente non è leggibile, la card mostra comunque i dati dello snapshot.
+          }
+
+          const payload: FilmStremioAddonPayload = {
+            title: `Ripristina snapshot addon "${target.id}"`,
+            azione: "ripristina",
+            snapshotId: target.id,
+            snapshotCausa: target.causa,
+            snapshotCreatoIl: target.creatoIl,
+            snapshotTotale: target.riepilogo?.totale ?? null,
+            ...(totaleAddon !== undefined ? { totaleAddon } : {}),
+            ...(motivo ? { motivo } : {}),
+          };
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_STREMIO_ADDON_ACTION_TYPE,
+            payload,
+            filmStremioAddonDedupeKey(payload),
+          );
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            azione: "ripristina",
+            snapshotId: target.id,
+            snapshotCausa: target.causa,
+            snapshotTotale: target.riepilogo?.totale ?? null,
+            ...(totaleAddon !== undefined ? { totaleAddon } : {}),
+            summary: `Card di conferma inviata per ripristinare lo snapshot "${target.id}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(
+            err instanceof YacaApiError
+              ? new YacaApiError({
+                  code: err.code,
+                  message: sanitizeAddonMessage(err.message),
+                  status: err.status,
+                  kind: err.kind,
+                  httpStatus: err.httpStatus,
+                  details: err.details,
+                })
+              : err,
+          );
         }
       },
     },

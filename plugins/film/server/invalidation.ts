@@ -67,6 +67,20 @@ export function filmProfileTypeChangeTopics(profileId: string): string[] {
 }
 
 /**
+ * Topic della collezione addon Stremio (`film:stremio:addon`): quando una modifica o un
+ * ripristino viene confermato, eventuali altre card addon pendenti si invalidano perché
+ * mostrano ordine/versione/totale ormai superati.
+ */
+export function filmStremioAddonTopic(): string {
+  return "film:stremio:addon";
+}
+
+/** Topic toccati dalle scritture confermate sulla collezione addon Stremio. */
+export function filmStremioAddonTopics(): string[] {
+  return [filmStremioAddonTopic()];
+}
+
+/**
  * I db su cui provare l'invalidazione, in ordine di preferenza.
  *
  * - il `db` **esplicito** del plugin (nei test: il db temporaneo passato alla factory);

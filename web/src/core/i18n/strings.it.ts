@@ -1678,6 +1678,42 @@ export const STRINGS_IT = {
       "Confermando, la libreria Stremio verrà riportata allo snapshot scelto (gli item aggiunti dopo diventeranno tombstone).",
     hitlRestoreStremioReceiptDone: "Libreria Stremio ripristinata: {id}",
     hitlRestoreStremioReceiptKept: "Ripristino annullato: {id}",
+    hitlAddonHeaderDefault: "Addon Stremio",
+    hitlAddonHeaderEnable: "Abilita addon",
+    hitlAddonHeaderDisable: "Disabilita addon",
+    hitlAddonHeaderReorder: "Riordina addon",
+    hitlAddonHeaderRemove: "Rimuovi addon",
+    hitlAddonHeaderUpdate: "Aggiorna addon",
+    hitlAddonHeaderInstall: "Installa addon",
+    hitlAddonHeaderRepair: "Ripara collezione addon",
+    hitlAddonHeaderRestore: "Ripristina snapshot addon",
+    hitlAddonStateEnabled: "Abilitato",
+    hitlAddonStateDisabled: "Disabilitato",
+    hitlAddonHasConfig: "Configurato",
+    hitlAddonTransition: "Stato: {da} → {a}",
+    hitlAddonOrderTransition: "Posizione: {da} → {a}",
+    hitlAddonVersionTransition: "Versione: {da} → {a}",
+    hitlAddonVersionSingle: "Versione: {versione}",
+    hitlAddonTotalTransition: "Totale addon: {da} → {a}",
+    hitlAddonSnapshotCount: "Addon nello snapshot: {totale}",
+    hitlAddonSnapshotId: "Snapshot: {id}",
+    hitlAddonSnapshotCause: "Causa: {causa}",
+    hitlAddonSnapshotDate: "Creato il: {data}",
+    hitlAddonShrinkGuardWarning:
+      "Attenzione: questa rimozione dimezza o azzera la collezione e sarà bloccata dallo shrink guard YACA senza autorizzazione esplicita.",
+    hitlAddonShrinkGuardForced:
+      "Attenzione: questa rimozione dimezza o azzera la collezione ed è stata contrassegnata per superare lo shrink guard YACA.",
+    hitlAddonRepairWarning:
+      "La collezione addon verrà azzerata dopo aver salvato uno snapshot di sicurezza.",
+    hitlAddonSnapshotAutoNote:
+      "Prima della modifica YACA salva automaticamente uno snapshot della collezione. Nessun URL o token viene mostrato in questa card.",
+    hitlAddonRestoreSnapshotNote:
+      "Prima del ripristino YACA salva uno snapshot «pre-ripristino» della collezione attuale.",
+    hitlAddonReceiptDone: "Operazione completata: {nome}",
+    hitlAddonReceiptRestored: "Snapshot ripristinato: {id}",
+    hitlAddonReceiptRejected: "Modifica addon annullata: nessuna operazione eseguita",
+    hitlAddonReceiptRestoreRejected:
+      "Ripristino snapshot annullato: collezione invariata",
     /** Etichetta del medium nelle card HITL («Serie · Titolo» / «Film · Titolo»). */
     mediumMovie: "Film",
     mediumSeries: "Serie",
