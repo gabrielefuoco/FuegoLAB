@@ -26,6 +26,7 @@ import {
   fetchFilmState,
   fetchFilmStatus,
   fetchFilmStremioAddons,
+  fetchFilmStremioProfiles,
   filmKeys,
   postActivateFilmSnapshot,
   postFilmCompile,
@@ -46,6 +47,7 @@ import {
   type FilmStateDto,
   type FilmStatusDto,
   type FilmStremioAddonsDto,
+  type FilmStremioProfilesDto,
 } from "./api";
 import {
   conNome,
@@ -74,6 +76,7 @@ import { OnboardingForm } from "./OnboardingForm";
 import {
   CreateProfileDialog,
   DeleteProfileDialog,
+  DuplicateProfileDialog,
   RenameProfileDialog,
 } from "./ProfileDialogs";
 import { SnapshotsSection } from "./SnapshotsSection";
@@ -433,6 +436,13 @@ function ConnectedView({
     ...volatileQueryOptions,
   });
 
+  const stremioProfilesQuery = useQuery<FilmStremioProfilesDto>({
+    queryKey: keys.stremioProfiles,
+    queryFn: () => fetchFilmStremioProfiles(instanceId),
+    enabled: activeTab === "impostazioni",
+    ...volatileQueryOptions,
+  });
+
   const yacaAddonMutation = useMutation({
     mutationFn: (action: "installa" | "aggiorna") =>
       action === "installa"
@@ -464,7 +474,6 @@ function ConnectedView({
       );
     },
   });
-
   const clearCompileTimer = useCallback(() => {
     if (compileTimerRef.current !== null) {
       clearTimeout(compileTimerRef.current);
@@ -1069,8 +1078,10 @@ function ConnectedView({
                 ? profileActions.activateMutation.variables ?? null
                 : null
             }
-            error={profileActions.switchError}
+            error={profileActions.switchError ?? profileActions.linkStremioError}
             notice={profileActions.profileNotice}
+            stremioProfiles={stremioProfilesQuery.data ?? null}
+            linkingProfileId={profileActions.linkingProfileId}
             onOpenCreate={() => {
               profileActions.setCreateProfileError(null);
               profileActions.setCreateDialogOpen(true);
@@ -1079,9 +1090,16 @@ function ConnectedView({
               profileActions.setRenameProfileError(null);
               profileActions.setRenamingProfile(profile);
             }}
+            onOpenDuplicate={(profile) => {
+              profileActions.setDuplicateProfileError(null);
+              profileActions.setDuplicatingProfile(profile);
+            }}
             onOpenDelete={(profile) => {
               profileActions.setDeleteProfileError(null);
               profileActions.setDeletingProfile(profile);
+            }}
+            onLinkStremio={(profileId, stremioProfiloId) => {
+              void profileActions.handleLinkStremio(profileId, stremioProfiloId);
             }}
           />
 
@@ -1105,6 +1123,18 @@ function ConnectedView({
               profileActions.setRenameProfileError(null);
             }}
             onSubmit={profileActions.handleRenameProfile}
+          />
+
+          <DuplicateProfileDialog
+            profile={profileActions.duplicatingProfile}
+            stremioProfiles={stremioProfilesQuery.data ?? null}
+            submitting={profileActions.duplicateProfilePending}
+            error={profileActions.duplicateProfileError}
+            onClose={() => {
+              profileActions.setDuplicatingProfile(null);
+              profileActions.setDuplicateProfileError(null);
+            }}
+            onSubmit={profileActions.handleDuplicateProfile}
           />
 
           <DeleteProfileDialog

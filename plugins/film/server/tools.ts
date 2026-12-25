@@ -43,6 +43,7 @@ import {
   FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
   FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
   FILM_STREMIO_ADDON_ACTION_TYPE,
+  FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
   PROFILE_DELETE_LOSSES,
@@ -56,6 +57,7 @@ import {
   filmRepairStremioLibraryDedupeKey,
   filmRestoreStremioLibraryDedupeKey,
   filmStremioAddonDedupeKey,
+  filmStremioProfileAddonDedupeKey,
   filmVotesDedupeKey,
   type FilmChangeProfileTypePayload,
   type FilmDeleteProfilePayload,
@@ -67,6 +69,7 @@ import {
   type FilmRepairStremioLibraryPayload,
   type FilmRestoreStremioLibraryPayload,
   type FilmStremioAddonPayload,
+  type FilmStremioProfileAddonPayload,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
@@ -105,6 +108,7 @@ import {
   YACA_PROFILE_NAME_MAX,
   YACA_PROFILE_TYPES,
   YacaApiError,
+  extractSafeHost,
   isYacaProfileTipo,
   normalizzaSemiChiavi,
   normalizeYacaIgnorati,
@@ -163,6 +167,10 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   cambia_tipo_profilo: "Preparo conferma cambio tipo profilo...",
   attiva_profilo: "Cambio il profilo attivo...",
   elimina_profilo: "Preparo conferma eliminazione profilo...",
+  profili_stremio: "Leggo i sotto-profili Stremio...",
+  addon_profilo_stremio: "Gestisco gli addon del sotto-profilo...",
+  collega_profilo_stremio: "Collego il profilo a Stremio...",
+  duplica_profilo: "Duplico il profilo...",
   proponi_voti: "Preparo la card dei voti...",
   proponi_modifica: "Preparo la proposta di modifica...",
   cataloghi: "Leggo i cataloghi del profilo...",
@@ -1433,6 +1441,101 @@ const RemoveLibraryItemParamsSchema = Type.Object({
     }),
   ),
   profileId: OptionalProfileId,
+});
+
+const StremioProfilesParamsSchema = Type.Object({});
+
+const StremioProfileAddonsParamsSchema = Type.Object({
+  stremioProfiloId: Type.String({
+    minLength: 1,
+    description: "Id del sotto-profilo Stremio letto da `profili_stremio`.",
+  }),
+  azione: Type.Optional(
+    Type.Union([
+      Type.Literal("leggi"),
+      Type.Literal("installa"),
+      Type.Literal("aggiorna"),
+      Type.Literal("modifica"),
+      Type.Literal("rimuovi"),
+    ]),
+  ),
+  id: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "Id manifest dell'addon (per aggiorna/modifica/rimuovi).",
+    }),
+  ),
+  url: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "URL `manifest.json` dell'addon da installare (solo lato server, mai mostrato nei risultati).",
+    }),
+  ),
+  abilitato: Type.Optional(
+    Type.Boolean({ description: "Abilita o disabilita l'addon (per `modifica`)." }),
+  ),
+  ordine: Type.Optional(
+    Type.Integer({ minimum: 0, description: "Posizione 0-based (per `modifica`)." }),
+  ),
+  force: Type.Optional(
+    Type.Boolean({ description: "Supera shrink guard su `rimuovi` solo se richiesto esplicitamente." }),
+  ),
+  dryRun: Type.Optional(
+    Type.Boolean({ description: "Anteprima senza scrivere (solo per `installa`)." }),
+  ),
+  motivo: Type.Optional(
+    Type.String({ description: "Breve spiegazione mostrata nella card di conferma." }),
+  ),
+});
+
+const LinkStremioProfileParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    description: "Id del profilo YACA letto da `profili`.",
+  }),
+  stremioProfiloId: Type.Union([
+    Type.String({ minLength: 1 }),
+    Type.Null(),
+  ], {
+    description: "Id del sotto-profilo Stremio da collegare, oppure `null` per sganciare.",
+  }),
+});
+
+const DuplicateProfileParamsSchema = Type.Object({
+  profileId: Type.String({
+    minLength: 1,
+    description: "Id del profilo YACA sorgente da duplicare.",
+  }),
+  nome: Type.String({
+    minLength: 1,
+    maxLength: YACA_PROFILE_NAME_MAX,
+    description: "Nome del nuovo profilo (univoco nell'account).",
+  }),
+  ereditaSemiDa: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "Id del profilo da cui copiare la cronologia `WatchHistory`.",
+    }),
+  ),
+  tipo: Type.Optional(
+    Type.Union([
+      Type.Literal("generale"),
+      Type.Literal("anime"),
+      Type.Literal("bambini"),
+    ]),
+  ),
+  emoji: Type.Optional(
+    Type.String({ maxLength: YACA_PROFILE_EMOJI_MAX }),
+  ),
+  stremioProfiloDestinazione: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "Sotto-profilo Stremio Supporters di destinazione per il clone degli addon.",
+    }),
+  ),
+  stremioModalita: Type.Optional(
+    Type.Union([Type.Literal("append"), Type.Literal("overwrite")]),
+  ),
 });
 
 const RemoveWatchedParamsSchema = Type.Object({
@@ -8952,6 +9055,226 @@ export function createTools(
               : err,
           );
         }
+      },
+    },
+
+    {
+      name: "profili_stremio",
+      label: FILM_TOOL_LABELS.profili_stremio!,
+      description:
+        "Legge i sotto-profili Stremio dell'account (`GET /api/agent/v1/stremio/profili`, feature-detect solo Supporters) e i collegamenti con i profili YACA. Su account free o con il solo «Master Profile» restituisce `supportati: false` senza errori: in quel caso resta sui profili YACA. `pin` è solo booleano (mai il valore del PIN). Cronologia e libreria Stremio restano account-wide; i profili locali di Stremio Windows non sono raggiungibili.",
+      parameters: StremioProfilesParamsSchema,
+      async execute() {
+        return runCall(async (instanceId) => {
+          const result = await yaca.getStremioProfilesForInstance(instanceId);
+          return {
+            status: "ok",
+            ...result,
+            limitazioni:
+              "Cronologia e libreria Stremio restano a livello account (non separate per sotto-profilo). I profili locali di Stremio Windows non sono raggiungibili dall'API account.",
+            ...(result.supportati
+              ? {}
+              : {
+                  nota:
+                    "Sotto-profili Stremio non disponibili su questo account (richiede Stremio Supporters con più profili): resta sul modello a profili YACA.",
+                }),
+          };
+        });
+      },
+    },
+
+    {
+      name: "addon_profilo_stremio",
+      label: FILM_TOOL_LABELS.addon_profilo_stremio!,
+      description:
+        "Legge o modifica gli addon sanificati di un sotto-profilo Stremio (`GET/PUT /api/agent/v1/stremio/profili/:id/addon`). Senza `azione` (o `azione: \"leggi\"`) legge gli addon senza mai esporre `transportUrl` o token. Le scritture (`installa`, `aggiorna`, `modifica`, `rimuovi`) aprono una card HITL `confirm` (`film.addon_profilo_stremio`): chiama `hitl_wait` dopo averla proposta. Con `dryRun: true` esegue solo l'anteprima senza scrivere.",
+      parameters: StremioProfileAddonsParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof StremioProfileAddonsParamsSchema>,
+      ) {
+        const stremioProfiloId = params.stremioProfiloId.trim();
+        if (!stremioProfiloId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `stremioProfiloId` letto da `profili_stremio`.",
+          });
+        }
+
+        const azione = params.azione ?? "leggi";
+        if (azione === "leggi") {
+          return runCall(async (instanceId) => {
+            const result = await yaca.getStremioProfileAddonsForInstance(
+              instanceId,
+              stremioProfiloId,
+            );
+            return {
+              status: "ok",
+              stremioProfiloId,
+              ...result,
+            };
+          });
+        }
+
+        if (params.dryRun === true) {
+          return runCall(async (instanceId) => {
+            const body: {
+              azione: "installa" | "aggiorna" | "modifica" | "rimuovi";
+              id?: string;
+              url?: string;
+              abilitato?: boolean;
+              ordine?: number;
+              force?: boolean;
+              dryRun: true;
+            } = { azione, dryRun: true };
+            if (params.id?.trim()) body.id = params.id.trim();
+            if (params.url?.trim()) body.url = params.url.trim();
+            if (params.abilitato !== undefined) body.abilitato = params.abilitato;
+            if (params.ordine !== undefined) body.ordine = params.ordine;
+            if (params.force !== undefined) body.force = params.force;
+            const res = await yaca.putStremioProfileAddonForInstance(
+              instanceId,
+              stremioProfiloId,
+              body,
+            );
+            return { status: "ok", dryRun: true, stremioProfiloId, ...res };
+          });
+        }
+
+        const safeHost = params.url ? extractSafeHost(params.url) : null;
+        const payload: FilmStremioProfileAddonPayload = {
+          title: `Addon sotto-profilo (${azione})`.slice(0, 80),
+          stremioProfiloId,
+          azione,
+          ...(params.id?.trim() ? { id: params.id.trim() } : {}),
+          ...(params.url?.trim() ? { url: params.url.trim() } : {}),
+          ...(safeHost ? { host: safeHost } : {}),
+          ...(params.abilitato !== undefined ? { abilitato: params.abilitato } : {}),
+          ...(params.ordine !== undefined ? { ordine: params.ordine } : {}),
+          ...(params.force !== undefined ? { force: params.force } : {}),
+          ...(params.motivo?.trim() ? { motivo: params.motivo.trim().slice(0, 280) } : {}),
+        };
+        try {
+          const { action, deduplicated } = proposeFilmAction(
+            FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
+            payload,
+            filmStremioProfileAddonDedupeKey(payload),
+          );
+          return textResult({
+            status: "pending_user_confirmation",
+            createdActionId: action.id,
+            deduplicated,
+            stremioProfiloId,
+            azione,
+            ...(payload.id ? { id: payload.id } : {}),
+            ...(safeHost ? { host: safeHost } : {}),
+            summary: `Card di conferma inviata per "${azione}" sugli addon del sotto-profilo "${stremioProfiloId}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+          });
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    },
+
+    {
+      name: "collega_profilo_stremio",
+      label: FILM_TOOL_LABELS.collega_profilo_stremio!,
+      description:
+        "Collega o sgancia un profilo YACA da un sotto-profilo Stremio (`PUT /api/agent/v1/profilo/profili/:profileId/stremio`). Passa `stremioProfiloId: null` per sganciare. Usalo solo su richiesta esplicita dell'utente.",
+      parameters: LinkStremioProfileParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof LinkStremioProfileParamsSchema>,
+      ) {
+        const profileId = params.profileId.trim();
+        if (!profileId) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` del profilo YACA.",
+          });
+        }
+        const stremioProfiloId =
+          params.stremioProfiloId === null
+            ? null
+            : params.stremioProfiloId.trim();
+        if (stremioProfiloId === "") {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Passa un `stremioProfiloId` non vuoto oppure `null` per sganciare.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const result = await yaca.linkYacaProfileToStremioForInstance(
+            instanceId,
+            profileId,
+            stremioProfiloId,
+          );
+          invalidateTopics?.({
+            userId: ctx.userId,
+            instanceId,
+            topics: filmProfileRenameTopics(profileId),
+          });
+          return {
+            status: "ok",
+            ...result,
+          };
+        });
+      },
+    },
+
+    {
+      name: "duplica_profilo",
+      label: FILM_TOOL_LABELS.duplica_profilo!,
+      description:
+        "Duplica un profilo YACA (`POST /api/profilo/profili/:profileId/duplica`). Se l'account è Stremio Supporters e si indica `stremioProfiloDestinazione`, clona anche gli addon del sotto-profilo sorgente (`append` di default o `overwrite`) e collega il nuovo profilo. Su account free restituisce `stremioAddon: { supportati: false }` senza errori.",
+      parameters: DuplicateProfileParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof DuplicateProfileParamsSchema>,
+      ) {
+        const profileId = params.profileId.trim();
+        const nome = params.nome.trim();
+        if (!profileId || !nome) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: "Indica `profileId` sorgente e `nome` per il nuovo profilo.",
+          });
+        }
+        return runCall(async (instanceId) => {
+          const body: {
+            nome: string;
+            ereditaSemiDa?: string;
+            tipo?: "generale" | "anime" | "bambini";
+            emoji?: string;
+            stremioProfiloDestinazione?: string;
+            stremioModalita?: "append" | "overwrite";
+          } = { nome };
+          if (params.ereditaSemiDa?.trim()) {
+            body.ereditaSemiDa = params.ereditaSemiDa.trim();
+          }
+          if (params.tipo) body.tipo = params.tipo;
+          if (params.emoji?.trim()) body.emoji = params.emoji.trim();
+          if (params.stremioProfiloDestinazione?.trim()) {
+            body.stremioProfiloDestinazione =
+              params.stremioProfiloDestinazione.trim();
+          }
+          if (params.stremioModalita) {
+            body.stremioModalita = params.stremioModalita;
+          }
+          const result = await yaca.duplicateProfileForInstance(
+            instanceId,
+            profileId,
+            body,
+          );
+          return {
+            status: "ok",
+            ...result,
+          };
+        });
       },
     },
   ];

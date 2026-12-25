@@ -190,6 +190,13 @@ const CATALOG_LIBRARY_TOOLS = [
   "rimuovi_visti",
 ] as const;
 
+const STREMIO_SUBPROFILE_TOOLS = [
+  "profili_stremio",
+  "addon_profilo_stremio",
+  "collega_profilo_stremio",
+  "duplica_profilo",
+] as const;
+
 const EXPECTED_TOOLS = [
   ...READ_TOOLS,
   ...WRITE_TOOLS,
@@ -208,6 +215,7 @@ const EXPECTED_TOOLS = [
   "gestisci_addon_stremio",
   "snapshot_addon_stremio",
   "ripristina_addon_stremio",
+  ...STREMIO_SUBPROFILE_TOOLS,
 ] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12–13)", () => {

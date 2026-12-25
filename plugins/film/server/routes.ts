@@ -67,6 +67,38 @@ const RenameProfileBodySchema = Type.Object(
   { additionalProperties: false },
 );
 
+const LinkStremioProfileBodySchema = Type.Object(
+  {
+    stremioProfiloId: Type.Union([
+      Type.String({ minLength: 1, maxLength: 128 }),
+      Type.Null(),
+    ]),
+  },
+  { additionalProperties: false },
+);
+
+const DuplicateProfileBodySchema = Type.Object(
+  {
+    nome: Type.String({ minLength: 1, maxLength: 200 }),
+    ereditaSemiDa: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+    tipo: Type.Optional(
+      Type.Union([
+        Type.Literal("generale"),
+        Type.Literal("anime"),
+        Type.Literal("bambini"),
+      ]),
+    ),
+    emoji: Type.Optional(Type.String({ maxLength: 32 })),
+    stremioProfiloDestinazione: Type.Optional(
+      Type.String({ minLength: 1, maxLength: 128 }),
+    ),
+    stremioModalita: Type.Optional(
+      Type.Union([Type.Literal("append"), Type.Literal("overwrite")]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 const WriteCureBodySchema = Type.Object(
   {
     operazioni: Type.Array(Type.Unknown()),
@@ -541,6 +573,129 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
         c,
         err,
         "Impossibile eliminare il profilo su YACA.",
+      );
+    }
+  });
+
+  // GET /api/film/stremio/profili?instance=
+  // Feature-detect sotto-profili Stremio Supporters (§4.17 §3); account free → supportati:false.
+  api.get("/film/stremio/profili", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    try {
+      const result = await yaca.getStremioProfilesForInstance(instanceId);
+      return c.json(result);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile leggere i sotto-profili Stremio su YACA.",
+      );
+    }
+  });
+
+  // PUT /api/film/profili/:id/stremio?instance= — collega/sgancia profilo YACA ↔ sotto-profilo Stremio
+  api.put("/film/profili/:id/stremio", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    const profileId = c.req.param("id")?.trim();
+    if (!profileId) {
+      return jsonError(c, "VALIDATION", "Indica il profilo YACA da collegare.", 400);
+    }
+    const body = await readBody(c);
+    if (body === undefined || !Value.Check(LinkStremioProfileBodySchema, body)) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        "Corpo non valido: invia `stremioProfiloId` (stringa non vuota o `null` per sganciare).",
+        400,
+      );
+    }
+    const stremioProfiloId =
+      body.stremioProfiloId === null ? null : body.stremioProfiloId.trim();
+    if (stremioProfiloId === "") {
+      return jsonError(
+        c,
+        "VALIDATION",
+        "Il campo `stremioProfiloId` deve essere non vuoto oppure `null`.",
+        400,
+      );
+    }
+    try {
+      const linked = await yaca.linkYacaProfileToStremioForInstance(
+        instanceId,
+        profileId,
+        stremioProfiloId,
+      );
+      invalidateTopics?.({
+        userId: user.id,
+        instanceId,
+        topics: filmProfileRenameTopics(profileId),
+      });
+      return c.json(linked);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile aggiornare il collegamento con il sotto-profilo Stremio.",
+      );
+    }
+  });
+
+  // POST /api/film/profili/:id/duplica?instance= — duplica profilo con clone addon opzionale
+  api.post("/film/profili/:id/duplica", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    const profileId = c.req.param("id")?.trim();
+    if (!profileId) {
+      return jsonError(c, "VALIDATION", "Indica il profilo da duplicare.", 400);
+    }
+    const body = await readBody(c);
+    if (body === undefined || !Value.Check(DuplicateProfileBodySchema, body)) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        "Corpo non valido: indica almeno `nome` per il nuovo profilo.",
+        400,
+      );
+    }
+    const nome = body.nome.trim();
+    if (!nome) {
+      return jsonError(c, "VALIDATION", "Il nome del profilo è obbligatorio.", 400);
+    }
+    if (nome.length > YACA_PROFILE_NAME_MAX) {
+      return jsonError(
+        c,
+        "VALIDATION",
+        `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+        400,
+      );
+    }
+    const rawEmoji = body.emoji?.trim();
+    const emoji = rawEmoji ? rawEmoji.slice(0, YACA_PROFILE_EMOJI_MAX) : undefined;
+    try {
+      const duplicated = await yaca.duplicateProfileForInstance(
+        instanceId,
+        profileId,
+        {
+          nome,
+          ...(body.ereditaSemiDa?.trim()
+            ? { ereditaSemiDa: body.ereditaSemiDa.trim() }
+            : {}),
+          ...(body.tipo ? { tipo: body.tipo } : {}),
+          ...(emoji ? { emoji } : {}),
+          ...(body.stremioProfiloDestinazione?.trim()
+            ? { stremioProfiloDestinazione: body.stremioProfiloDestinazione.trim() }
+            : {}),
+          ...(body.stremioModalita ? { stremioModalita: body.stremioModalita } : {}),
+        },
+      );
+      return c.json(duplicated, 201);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile duplicare il profilo su YACA.",
       );
     }
   });

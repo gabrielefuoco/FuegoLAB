@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/core/ui/shadcn/dialog";
 import { t } from "@/core/i18n/strings.it";
-import type { FilmProfileDto } from "./api";
+import type { FilmProfileDto, FilmStremioProfilesDto, YacaProfileTipo } from "./api";
 import { yacaProfileTypeLabel } from "./format";
 
 const PROFILE_NAME_MAX = 40;
@@ -370,5 +370,224 @@ export function DeleteProfileDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+export interface DuplicateProfileDialogProps {
+  profile: FilmProfileDto | null;
+  stremioProfiles?: FilmStremioProfilesDto | null;
+  submitting: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (
+    profileId: string,
+    values: {
+      nome: string;
+      ereditaSemiDa?: string;
+      tipo?: YacaProfileTipo;
+      emoji?: string;
+      stremioProfiloDestinazione?: string;
+      stremioModalita?: "append" | "overwrite";
+    },
+  ) => Promise<boolean>;
+}
+
+/**
+ * Dialogo di duplicazione profilo-persona con eredità cronologia opzionale e,
+ * solo se l'account è Stremio Supporters, clone degli addon su un sotto-profilo destinazione.
+ */
+export function DuplicateProfileDialog({
+  profile,
+  stremioProfiles = null,
+  submitting,
+  error,
+  onClose,
+  onSubmit,
+}: DuplicateProfileDialogProps) {
+  const [nome, setNome] = useState("");
+  const [emoji, setEmoji] = useState("");
+  const [inheritHistory, setInheritHistory] = useState(true);
+  const [stremioDest, setStremioDest] = useState("");
+  const [stremioModalita, setStremioModalita] = useState<"append" | "overwrite">(
+    "append",
+  );
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (profile) {
+      setNome(`${profile.name} copia`.slice(0, PROFILE_NAME_MAX));
+      setEmoji(profile.emoji ?? "");
+      setInheritHistory(true);
+      setStremioDest("");
+      setStremioModalita("append");
+      setLocalError(null);
+    }
+  }, [profile]);
+
+  const supportsStremio = Boolean(
+    stremioProfiles?.supportati && stremioProfiles.profili.length > 0,
+  );
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!profile || submitting) return;
+    const trimmed = nome.trim();
+    if (!trimmed) {
+      setLocalError(t("film.profileNameRequiredError"));
+      return;
+    }
+    if (trimmed.length > PROFILE_NAME_MAX) {
+      setLocalError(t("film.profileNameMaxLengthError"));
+      return;
+    }
+    setLocalError(null);
+    const trimmedEmoji = emoji.trim().slice(0, PROFILE_EMOJI_MAX);
+    const trimmedDest = stremioDest.trim();
+    const ok = await onSubmit(profile.id, {
+      nome: trimmed,
+      tipo: profile.tipo,
+      ...(inheritHistory ? { ereditaSemiDa: profile.id } : {}),
+      ...(trimmedEmoji ? { emoji: trimmedEmoji } : {}),
+      ...(supportsStremio && trimmedDest
+        ? {
+            stremioProfiloDestinazione: trimmedDest,
+            stremioModalita,
+          }
+        : {}),
+    });
+    if (ok) onClose();
+  };
+
+  const displayError = localError ?? error;
+
+  return (
+    <Dialog
+      open={profile !== null}
+      onOpenChange={(next) => {
+        if (!next && !submitting) onClose();
+      }}
+    >
+      <DialogContent size="sm" data-testid="film-duplicate-profile-dialog">
+        <DialogHeader>
+          <div className="space-y-1">
+            <DialogTitle>{t("film.profileDuplicateTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("film.profileDuplicateSubtitle")}
+            </DialogDescription>
+          </div>
+        </DialogHeader>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3" noValidate>
+          <FieldInput
+            name="duplicateProfileName"
+            label={t("film.profileNameLabel")}
+            placeholder={t("film.profileNamePlaceholder")}
+            value={nome}
+            maxLength={PROFILE_NAME_MAX + 5}
+            disabled={submitting}
+            autoFocus
+            onChange={(e) => {
+              setNome(e.target.value);
+              if (localError) setLocalError(null);
+            }}
+          />
+          <FieldInput
+            name="duplicateProfileEmoji"
+            label={t("film.profileEmojiLabel")}
+            placeholder={t("film.profileEmojiPlaceholder")}
+            value={emoji}
+            maxLength={PROFILE_EMOJI_MAX}
+            disabled={submitting}
+            onChange={(e) => setEmoji(e.target.value)}
+          />
+
+          {profile ? (
+            <label className="flex cursor-pointer items-center gap-2 text-meta text-secondary">
+              <input
+                type="checkbox"
+                checked={inheritHistory}
+                disabled={submitting}
+                onChange={(e) => setInheritHistory(e.target.checked)}
+                className="h-4 w-4 accent-accent"
+              />
+              <span>
+                {t("film.profileDuplicateInheritLabel", { nome: profile.name })}
+              </span>
+            </label>
+          ) : null}
+
+          {supportsStremio && stremioProfiles ? (
+            <div className="space-y-2 border-t border-subtle pt-3">
+              <label className="block space-y-1 text-micro text-secondary">
+                <span>{t("film.profileDuplicateStremioDestLabel")}</span>
+                <select
+                  data-testid="film-duplicate-stremio-dest"
+                  value={stremioDest}
+                  disabled={submitting}
+                  onChange={(e) => setStremioDest(e.target.value)}
+                  className="w-full rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary"
+                >
+                  <option value="">{t("film.profileStremioUnlinked")}</option>
+                  {stremioProfiles.profili.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.nome}
+                      {sub.èMaster ? ` (${t("film.profileStremioMasterTag")})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {stremioDest ? (
+                <label className="block space-y-1 text-micro text-secondary">
+                  <span>{t("film.profileDuplicateStremioModeLabel")}</span>
+                  <select
+                    data-testid="film-duplicate-stremio-mode"
+                    value={stremioModalita}
+                    disabled={submitting}
+                    onChange={(e) =>
+                      setStremioModalita(
+                        e.target.value === "overwrite" ? "overwrite" : "append",
+                      )
+                    }
+                    className="w-full rounded-control border border-subtle bg-surface px-2.5 py-1.5 text-meta text-primary"
+                  >
+                    <option value="append">
+                      {t("film.profileDuplicateStremioModeAppend")}
+                    </option>
+                    <option value="overwrite">
+                      {t("film.profileDuplicateStremioModeOverwrite")}
+                    </option>
+                  </select>
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+
+          {displayError ? <ErrorBanner message={displayError} /> : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={submitting}
+              onClick={onClose}
+            >
+              {t("film.profileCancel")}
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              loading={submitting}
+            >
+              {submitting
+                ? t("film.profileDuplicateLoading")
+                : t("film.profileDuplicateSubmit")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

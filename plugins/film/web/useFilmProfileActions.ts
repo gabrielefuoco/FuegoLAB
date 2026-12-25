@@ -7,9 +7,13 @@ import {
   patchRenameFilmProfile,
   postActivateFilmProfile,
   postCreateFilmProfile,
+  postDuplicateFilmProfile,
+  putLinkFilmProfileStremio,
   type FilmProfileDto,
   type FilmProfilesDto,
+  type FilmStremioProfilesDto,
   type FilmStatusDto,
+  type YacaProfileTipo,
 } from "./api";
 
 export interface UseFilmProfileActionsOptions {
@@ -43,6 +47,11 @@ export function useFilmProfileActions({
   const [deletingProfile, setDeletingProfile] = useState<FilmProfileDto | null>(null);
   const [deleteProfileError, setDeleteProfileError] = useState<string | null>(null);
   const [deleteProfilePending, setDeleteProfilePending] = useState(false);
+  const [duplicatingProfile, setDuplicatingProfile] = useState<FilmProfileDto | null>(null);
+  const [duplicateProfileError, setDuplicateProfileError] = useState<string | null>(null);
+  const [duplicateProfilePending, setDuplicateProfilePending] = useState(false);
+  const [linkingProfileId, setLinkingProfileId] = useState<string | null>(null);
+  const [linkStremioError, setLinkStremioError] = useState<string | null>(null);
 
   const syncProfilesCache = useCallback(
     (profiles: FilmProfileDto[], nextActiveProfileId: string | null) => {
@@ -199,6 +208,115 @@ export function useFilmProfileActions({
     ],
   );
 
+  const handleLinkStremio = useCallback(
+    async (profileId: string, stremioProfiloId: string | null) => {
+      setLinkingProfileId(profileId);
+      setLinkStremioError(null);
+      setProfileNotice(null);
+      try {
+        const result = await putLinkFilmProfileStremio(
+          instanceId,
+          profileId,
+          stremioProfiloId,
+        );
+        queryClient.setQueryData<FilmStremioProfilesDto>(
+          keys.stremioProfiles,
+          (prev) => {
+            if (!prev) return prev;
+            if (result.collegamenti) {
+              return { ...prev, collegamenti: result.collegamenti };
+            }
+            const rest = prev.collegamenti.filter(
+              (link) => link.profileId !== profileId,
+            );
+            return {
+              ...prev,
+              collegamenti: stremioProfiloId
+                ? [...rest, { profileId, stremioProfiloId }]
+                : rest,
+            };
+          },
+        );
+        const profileName =
+          queryClient
+            .getQueryData<FilmProfilesDto>(keys.profiles)
+            ?.profiles.find((p) => p.id === profileId)?.name ?? profileId;
+        setProfileNotice(t("film.profileStremioLinkedNotice", { nome: profileName }));
+        await queryClient.invalidateQueries({ queryKey: keys.stremioProfiles });
+      } catch (err) {
+        setLinkStremioError(
+          err instanceof Error ? err.message : t("film.profileStremioLinkError"),
+        );
+      } finally {
+        setLinkingProfileId(null);
+      }
+    },
+    [instanceId, keys.profiles, keys.stremioProfiles, queryClient],
+  );
+
+  const handleDuplicateProfile = useCallback(
+    async (
+      profileId: string,
+      values: {
+        nome: string;
+        ereditaSemiDa?: string;
+        tipo?: YacaProfileTipo;
+        emoji?: string;
+        stremioProfiloDestinazione?: string;
+        stremioModalita?: "append" | "overwrite";
+      },
+    ): Promise<boolean> => {
+      setDuplicateProfilePending(true);
+      setDuplicateProfileError(null);
+      setProfileNotice(null);
+      try {
+        const result = await postDuplicateFilmProfile(instanceId, profileId, values);
+        syncProfilesCache(result.profiles, result.activeProfileId);
+        const createdName = result.profilo?.name ?? values.nome;
+        if (
+          result.stremioAddon.supportati &&
+          result.stremioAddon.copiati !== undefined &&
+          result.stremioAddon.totale !== undefined
+        ) {
+          setProfileNotice(
+            t("film.profileDuplicatedWithAddonsNotice", {
+              nome: createdName,
+              copiati: result.stremioAddon.copiati,
+              totale: result.stremioAddon.totale,
+            }),
+          );
+        } else if (values.stremioProfiloDestinazione && !result.stremioAddon.supportati) {
+          setProfileNotice(
+            t("film.profileDuplicatedFreeAddonsNotice", { nome: createdName }),
+          );
+        } else {
+          setProfileNotice(t("film.profileDuplicatedNotice", { nome: createdName }));
+        }
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: keys.status }),
+          queryClient.invalidateQueries({ queryKey: keys.profiles }),
+          queryClient.invalidateQueries({ queryKey: keys.stremioProfiles }),
+        ]);
+        return true;
+      } catch (err) {
+        setDuplicateProfileError(
+          err instanceof Error ? err.message : t("film.profileDuplicateError"),
+        );
+        return false;
+      } finally {
+        setDuplicateProfilePending(false);
+      }
+    },
+    [
+      instanceId,
+      keys.profiles,
+      keys.status,
+      keys.stremioProfiles,
+      queryClient,
+      syncProfilesCache,
+    ],
+  );
+
   return {
     switchError,
     setSwitchError,
@@ -218,9 +336,18 @@ export function useFilmProfileActions({
     deleteProfileError,
     setDeleteProfileError,
     deleteProfilePending,
+    duplicatingProfile,
+    setDuplicatingProfile,
+    duplicateProfileError,
+    setDuplicateProfileError,
+    duplicateProfilePending,
+    linkingProfileId,
+    linkStremioError,
     activateMutation,
     handleCreateProfile,
     handleRenameProfile,
     handleDeleteProfile,
+    handleDuplicateProfile,
+    handleLinkStremio,
   };
 }

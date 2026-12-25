@@ -18,6 +18,48 @@ export interface FilmProfileDto {
   tipo: YacaProfileTipo;
   emoji?: string;
   attivo: boolean;
+  stremioProfiloId?: string | null;
+}
+
+export interface FilmStremioSubProfileDto {
+  id: string;
+  nome: string;
+  avatar: string | null;
+  pin: boolean;
+  èMaster: boolean;
+}
+
+export interface FilmStremioProfileLinkDto {
+  profileId: string;
+  stremioProfiloId: string | null;
+}
+
+export interface FilmStremioProfilesDto {
+  supportati: boolean;
+  premium: boolean;
+  profiloCorrente: string | null;
+  profili: FilmStremioSubProfileDto[];
+  collegamenti: FilmStremioProfileLinkDto[];
+}
+
+export interface FilmLinkStremioProfileResponse {
+  profileId: string;
+  stremioProfiloId: string | null;
+  collegamenti?: FilmStremioProfileLinkDto[];
+}
+
+export interface FilmStremioAddonCloneDto {
+  supportati: boolean;
+  copiati?: number;
+  totale?: number;
+  modalita?: "append" | "overwrite";
+  destinazione?: string | null;
+  sorgente?: string | null;
+  motivo?: string;
+}
+
+export interface FilmDuplicateProfileResponse extends FilmProfileMutationResponse {
+  stremioAddon: FilmStremioAddonCloneDto;
 }
 
 export type FilmConnectionState = "ok" | "disconnected" | "error";
@@ -461,6 +503,46 @@ export async function deleteFilmProfile(
   );
 }
 
+export async function fetchFilmStremioProfiles(
+  instanceId: string,
+): Promise<FilmStremioProfilesDto> {
+  return richiesta<FilmStremioProfilesDto>(
+    `/api/film/stremio/profili?${instanceQuery(instanceId)}`,
+    t("film.apiProfilesError"),
+  );
+}
+
+export async function putLinkFilmProfileStremio(
+  instanceId: string,
+  profileId: string,
+  stremioProfiloId: string | null,
+): Promise<FilmLinkStremioProfileResponse> {
+  return richiesta<FilmLinkStremioProfileResponse>(
+    `/api/film/profili/${encodeURIComponent(profileId)}/stremio?${instanceQuery(instanceId)}`,
+    t("film.profileStremioLinkError"),
+    { method: "PUT", body: { stremioProfiloId } },
+  );
+}
+
+export async function postDuplicateFilmProfile(
+  instanceId: string,
+  profileId: string,
+  body: {
+    nome: string;
+    ereditaSemiDa?: string;
+    tipo?: YacaProfileTipo;
+    emoji?: string;
+    stremioProfiloDestinazione?: string;
+    stremioModalita?: "append" | "overwrite";
+  },
+): Promise<FilmDuplicateProfileResponse> {
+  return richiesta<FilmDuplicateProfileResponse>(
+    `/api/film/profili/${encodeURIComponent(profileId)}/duplica?${instanceQuery(instanceId)}`,
+    t("film.profileDuplicateError"),
+    { method: "POST", body },
+  );
+}
+
 export async function fetchFilmInstall(
   instanceId: string,
 ): Promise<FilmInstallDto> {
@@ -663,6 +745,7 @@ export function filmKeys(userId: string, instanceId: string) {
     all: ["film", userId, instanceId] as const,
     status: ["film", userId, "status", instanceId] as const,
     profiles: ["film", userId, "profili", instanceId] as const,
+    stremioProfiles: ["film", userId, "stremio-profili", instanceId] as const,
     state: ["film", userId, "state", instanceId] as const,
     rows: ["film", userId, "rows", instanceId] as const,
     cure: ["film", userId, "cure", instanceId] as const,
