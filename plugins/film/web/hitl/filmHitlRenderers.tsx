@@ -192,6 +192,345 @@ export interface FilmEmptyCureHitlPayload {
   profileId?: string;
 }
 
+export type FilmStremioAddonActionHitl =
+  | "abilita"
+  | "disabilita"
+  | "riordina"
+  | "rimuovi"
+  | "aggiorna"
+  | "installa"
+  | "collezione-ripara"
+  | "ripristina";
+
+export interface FilmStremioAddonHitlPayload {
+  title: string;
+  azione: FilmStremioAddonActionHitl;
+  addonId?: string;
+  nome?: string;
+  host?: string | null;
+  versione?: string | null;
+  versioneNuova?: string | null;
+  haConfig?: boolean;
+  abilitatoPrima?: boolean;
+  abilitatoDopo?: boolean;
+  ordinePrima?: number;
+  ordineNuovo?: number;
+  totaleAddon?: number;
+  totaleDopo?: number;
+  force?: boolean;
+  shrinkGuardRichiesto?: boolean;
+  giaInstallato?: boolean;
+  azioneInstallazione?: "installa" | "aggiorna";
+  snapshotId?: string;
+  snapshotCausa?: string | null;
+  snapshotCreatoIl?: string | null;
+  snapshotTotale?: number | null;
+  richiestaId?: string;
+  collezioneCorrotta?: boolean;
+  motivo?: string;
+}
+
+export interface FilmStremioAddonHitlResult {
+  status: "ok";
+  azione: FilmStremioAddonActionHitl;
+  addonId?: string | null;
+  nome?: string | null;
+  versionePrecedente?: string | null;
+  versioneNuova?: string | null;
+  abilitato?: boolean;
+  ordine?: number;
+  rimosso?: string | null;
+  totalePrima?: number;
+  totaleDopo?: number;
+  snapshotId?: string | null;
+  snapshotCausa?: string | null;
+  snapshotTotale?: number | null;
+  ripristinato?: string | null;
+  message?: string;
+}
+
+function addonHeader(payload: FilmStremioAddonHitlPayload): {
+  label: string;
+  tone: "accent" | "danger";
+} {
+  const isDanger =
+    payload.azione === "rimuovi" ||
+    payload.azione === "collezione-ripara" ||
+    payload.azione === "ripristina" ||
+    payload.shrinkGuardRichiesto === true;
+  switch (payload.azione) {
+    case "abilita":
+      return { label: t("film.hitlAddonHeaderEnable"), tone: "accent" };
+    case "disabilita":
+      return { label: t("film.hitlAddonHeaderDisable"), tone: "accent" };
+    case "riordina":
+      return { label: t("film.hitlAddonHeaderReorder"), tone: "accent" };
+    case "rimuovi":
+      return { label: t("film.hitlAddonHeaderRemove"), tone: "danger" };
+    case "aggiorna":
+      return { label: t("film.hitlAddonHeaderUpdate"), tone: "accent" };
+    case "installa":
+      return {
+        label: payload.giaInstallato
+          ? t("film.hitlAddonHeaderUpdate")
+          : t("film.hitlAddonHeaderInstall"),
+        tone: "accent",
+      };
+    case "collezione-ripara":
+      return { label: t("film.hitlAddonHeaderRepair"), tone: "danger" };
+    case "ripristina":
+      return { label: t("film.hitlAddonHeaderRestore"), tone: "danger" };
+    default:
+      return {
+        label: t("film.hitlAddonHeaderDefault"),
+        tone: isDanger ? "danger" : "accent",
+      };
+  }
+}
+
+/**
+ * Rimuove qualsiasi URL accidentale dal testo mostrato in card (difesa in profondità:
+ * i payload server non contengono comunque mai URL o token).
+ */
+function safeCardText(raw: string): string {
+  return raw.replace(/https?:\/\/\S+/gi, "[url-nascosto]");
+}
+
+function safeCardHost(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    try {
+      return new URL(trimmed).hostname || null;
+    } catch {
+      return null;
+    }
+  }
+  return trimmed.split(/[/?#]/)[0]?.trim() || null;
+}
+
+/** Card di conferma per gestione/ripristino addon Stremio (`film.addon_stremio`, confirm). */
+function StremioAddonBody({
+  draft,
+}: HitlCardBodyProps<FilmStremioAddonHitlPayload>) {
+  const host = safeCardHost(draft.host);
+  const displayName = safeCardText(
+    draft.nome?.trim() || draft.addonId?.trim() || draft.snapshotId?.trim() || "",
+  );
+  const isDanger =
+    draft.azione === "rimuovi" ||
+    draft.azione === "collezione-ripara" ||
+    draft.shrinkGuardRichiesto === true;
+
+  let previewLine: string | null = null;
+  if (draft.azione === "abilita" || draft.azione === "disabilita") {
+    const da =
+      draft.abilitatoPrima === false
+        ? t("film.hitlAddonStateDisabled")
+        : t("film.hitlAddonStateEnabled");
+    const a =
+      draft.azione === "abilita"
+        ? t("film.hitlAddonStateEnabled")
+        : t("film.hitlAddonStateDisabled");
+    previewLine = t("film.hitlAddonTransition", { da, a });
+  } else if (
+    draft.azione === "riordina" &&
+    draft.ordinePrima !== undefined &&
+    draft.ordineNuovo !== undefined
+  ) {
+    previewLine = t("film.hitlAddonOrderTransition", {
+      da: draft.ordinePrima + 1,
+      a: draft.ordineNuovo + 1,
+    });
+  } else if (draft.azione === "aggiorna" || draft.azione === "installa") {
+    if (draft.versione && draft.versioneNuova) {
+      previewLine = t("film.hitlAddonVersionTransition", {
+        da: draft.versione,
+        a: draft.versioneNuova,
+      });
+    } else if (draft.versioneNuova) {
+      previewLine = t("film.hitlAddonVersionSingle", {
+        versione: draft.versioneNuova,
+      });
+    } else if (draft.versione) {
+      previewLine = t("film.hitlAddonVersionSingle", {
+        versione: draft.versione,
+      });
+    }
+  } else if (
+    draft.azione === "rimuovi" &&
+    draft.totaleAddon !== undefined &&
+    draft.totaleDopo !== undefined
+  ) {
+    previewLine = t("film.hitlAddonTotalTransition", {
+      da: draft.totaleAddon,
+      a: draft.totaleDopo,
+    });
+  } else if (draft.azione === "collezione-ripara") {
+    previewLine = t("film.hitlAddonTotalTransition", {
+      da: draft.totaleAddon ?? 0,
+      a: 0,
+    });
+  } else if (draft.azione === "ripristina") {
+    if (
+      draft.totaleAddon !== undefined &&
+      draft.snapshotTotale !== undefined &&
+      draft.snapshotTotale !== null
+    ) {
+      previewLine = t("film.hitlAddonTotalTransition", {
+        da: draft.totaleAddon,
+        a: draft.snapshotTotale,
+      });
+    } else if (draft.snapshotTotale !== undefined && draft.snapshotTotale !== null) {
+      previewLine = t("film.hitlAddonSnapshotCount", {
+        totale: draft.snapshotTotale,
+      });
+    }
+  }
+
+  return (
+    <div className="space-y-3" data-testid="hitl-film-addon-stremio">
+      {/* Identità sanificata dell'addon o dello snapshot (nessun URL/token) */}
+      <div className="flex flex-wrap items-center gap-2">
+        {displayName ? (
+          <span className="text-body font-semibold text-primary">
+            {displayName}
+          </span>
+        ) : null}
+        {draft.addonId ? (
+          <Chip size="sm" tone={isDanger ? "danger" : "neutral"}>
+            {safeCardText(draft.addonId)}
+          </Chip>
+        ) : null}
+        {host ? (
+          <Chip size="sm" tone="neutral">
+            {host}
+          </Chip>
+        ) : null}
+        {draft.haConfig ? (
+          <Chip size="sm" tone="accent">
+            {t("film.hitlAddonHasConfig")}
+          </Chip>
+        ) : null}
+      </div>
+
+      {/* Anteprima prima → dopo (sezione piatta con bordo superiore, niente card annidate D5) */}
+      {previewLine ? (
+        <div className="border-t border-subtle pt-2.5 text-meta">
+          <span className="font-medium text-primary">{previewLine}</span>
+        </div>
+      ) : null}
+
+      {/* Dettagli snapshot per ripristino */}
+      {draft.azione === "ripristina" && draft.snapshotId ? (
+        <div className="space-y-1 border-t border-subtle pt-2.5 text-meta text-secondary">
+          <p>
+            {t("film.hitlAddonSnapshotId", {
+              id: safeCardText(draft.snapshotId),
+            })}
+          </p>
+          {draft.snapshotCausa ? (
+            <p>
+              {t("film.hitlAddonSnapshotCause", {
+                causa: safeCardText(draft.snapshotCausa),
+              })}
+            </p>
+          ) : null}
+          {draft.snapshotCreatoIl ? (
+            <p className="tabular-nums">
+              {t("film.hitlAddonSnapshotDate", {
+                data: safeCardText(draft.snapshotCreatoIl),
+              })}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Avviso shrink guard sulla rimozione */}
+      {draft.azione === "rimuovi" &&
+      (draft.shrinkGuardRichiesto || draft.force) ? (
+        <div
+          className="flex items-start gap-1.5 border-t border-subtle pt-2.5 text-meta text-danger"
+          data-testid="hitl-film-addon-shrink-warning"
+        >
+          <AlertTriangle
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <span>
+            {draft.force
+              ? t("film.hitlAddonShrinkGuardForced")
+              : t("film.hitlAddonShrinkGuardWarning")}
+          </span>
+        </div>
+      ) : null}
+
+      {/* Avviso riparazione collezione corrotta */}
+      {draft.azione === "collezione-ripara" ? (
+        <div className="flex items-start gap-1.5 border-t border-subtle pt-2.5 text-meta text-danger">
+          <AlertTriangle
+            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-danger"
+            aria-hidden="true"
+          />
+          <span>{t("film.hitlAddonRepairWarning")}</span>
+        </div>
+      ) : null}
+
+      {draft.motivo ? (
+        <p className="border-t border-subtle pt-2.5 text-meta text-secondary">
+          {safeCardText(draft.motivo)}
+        </p>
+      ) : null}
+
+      <p className="text-micro text-secondary">
+        {draft.azione === "ripristina"
+          ? t("film.hitlAddonRestoreSnapshotNote")
+          : t("film.hitlAddonSnapshotAutoNote")}
+      </p>
+    </div>
+  );
+}
+
+function StremioAddonReceipt({
+  action,
+}: {
+  action: PendingAction<FilmStremioAddonHitlPayload>;
+}) {
+  const result = action.result as FilmStremioAddonHitlResult | null | undefined;
+  const isDanger =
+    action.payload.azione === "rimuovi" ||
+    action.payload.azione === "collezione-ripara";
+  const fallbackTitle =
+    action.payload.azione === "ripristina"
+      ? t("film.hitlAddonReceiptRestored", {
+          id: action.payload.snapshotId ?? "",
+        })
+      : t("film.hitlAddonReceiptDone", {
+          nome:
+            action.payload.nome ??
+            action.payload.addonId ??
+            action.payload.title,
+        });
+  const rejectedTitle =
+    action.payload.azione === "ripristina"
+      ? t("film.hitlAddonReceiptRestoreRejected")
+      : t("film.hitlAddonReceiptRejected");
+
+  return (
+    <div data-testid="hitl-film-addon-stremio-receipt">
+      <HitlReceiptRow
+        status={action.status}
+        tone={isDanger ? "danger" : "accent"}
+        title={result?.message ? safeCardText(result.message) : fallbackTitle}
+        rejectedTitle={rejectedTitle}
+        strikeRejected={false}
+        rejectedLabel={null}
+      />
+    </div>
+  );
+}
+
 /** Card di conferma dello svuotamento della cura (`film.svuota_cura`, confirm). */
 function EmptyCureBody(_props: HitlCardBodyProps<FilmEmptyCureHitlPayload>) {
   return (
@@ -1699,6 +2038,12 @@ const restoreStremioLibraryRenderer: HitlRendererEntry<FilmRestoreStremioLibrary
   ReceiptRow: RestoreStremioLibraryReceipt,
 };
 
+const stremioAddonRenderer: HitlRendererEntry<FilmStremioAddonHitlPayload> = {
+  getHeader: addonHeader,
+  CardBody: StremioAddonBody,
+  ReceiptRow: StremioAddonReceipt,
+};
+
 export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.elimina_profilo": deleteProfileRenderer,
   "film.cambia_tipo_profilo": changeProfileTypeRenderer,
@@ -1708,4 +2053,5 @@ export const filmHitlRenderers: Record<string, HitlRendererEntry<any>> = {
   "film.rimuovi_item_stremio": removeStremioItemRenderer,
   "film.ripara_libreria_stremio": repairStremioLibraryRenderer,
   "film.ripristina_libreria_stremio": restoreStremioLibraryRenderer,
+  "film.addon_stremio": stremioAddonRenderer,
 };

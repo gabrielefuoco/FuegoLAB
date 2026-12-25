@@ -205,6 +205,9 @@ const EXPECTED_TOOLS = [
   "ripara_libreria_stremio",
   "snapshot_libreria_stremio",
   "ripristina_libreria_stremio",
+  "gestisci_addon_stremio",
+  "snapshot_addon_stremio",
+  "ripristina_addon_stremio",
 ] as const;
 
 describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12–13)", () => {
