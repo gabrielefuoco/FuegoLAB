@@ -43,10 +43,12 @@ import { loadAgentSkills, seedSkillFiles, skillsDirsFor } from "../../workspace/
 import { seedOpenUiSkill } from "../../workspace/openuiSkill";
 import { WIDGET_PREAMBLE } from "@fuegolab/shared/openui";
 import {
+  createWorkspaceAppendFileTool,
   createWorkspaceBashTool,
   createWorkspaceDeleteFileTool,
   createWorkspaceMoveFileTool,
   createWorkspaceWriteTool,
+  APPEND_FILE_TOOL,
   BASH_TOOL,
   DELETE_FILE_TOOL,
   MOVE_FILE_TOOL,
@@ -344,6 +346,7 @@ export function planCoreToolNames(params: {
     // workspace nelle viste. Senza workspace non c'è documento da registrare.
     names.push(
       "write",
+      APPEND_FILE_TOOL,
       MOVE_FILE_TOOL,
       DELETE_FILE_TOOL,
       DELIVER_FILE_TOOL,
@@ -1417,6 +1420,12 @@ export class PiSessionHost implements ProviderHost {
     if (workspaceDir) {
       coreTools.push(
         ...createWorkspaceWriteTool({
+          workspaceDir,
+          agentId: agent.id,
+          allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",
+          policy,
+        }),
+        ...createWorkspaceAppendFileTool({
           workspaceDir,
           agentId: agent.id,
           allowSkillsWrite: (toolbox.skills ?? "off") === "readwrite",

@@ -13,6 +13,7 @@ import {
   defaultToolPolicy,
   describeWritableAreas,
   guardWorkspaceWrite,
+  ToolPolicyViolationError,
   type ResolvedToolPolicy,
 } from "../pi/toolPolicy";
 import { createSandboxBashOperations, type SandboxConfig } from "../sandbox/exec";
@@ -25,6 +26,7 @@ import {
 } from "./paths";
 
 export const WRITE_TOOL = "write";
+export const APPEND_FILE_TOOL = "append_file";
 export const MOVE_FILE_TOOL = "move_file";
 export const DELETE_FILE_TOOL = "delete_file";
 export const BASH_TOOL = "bash";
@@ -228,6 +230,133 @@ export function createWorkspaceWriteTool(params: {
               }
             : {}),
         };
+      },
+    } as CustomToolDefinition,
+  ];
+}
+
+/**
+ * `append_file({ path, content })` — aggiunge `content` in coda a un file nelle aree
+ * scrivibili del workspace (creandolo se non esiste), con gli stessi confini e policy di
+ * `write`.
+ */
+export function createWorkspaceAppendFileTool(params: {
+  workspaceDir: string;
+  agentId: string;
+  allowSkillsWrite: boolean;
+  policy?: ResolvedToolPolicy;
+}): CustomToolDefinition[] {
+  const policy =
+    params.policy ??
+    defaultToolPolicy({
+      agentId: params.agentId,
+      allowSkillsWrite: params.allowSkillsWrite,
+    });
+  const instanceId = path.basename(params.workspaceDir);
+
+  return [
+    {
+      name: APPEND_FILE_TOOL,
+      label: "Aggiorno il file...",
+      description:
+        "Aggiunge testo in coda a un file nelle aree scrivibili del workspace senza riscriverlo intero. " +
+        "Utile per registri, note e diari che crescono nel tempo. " +
+        "Se il file non esiste lo crea (con le cartelle intermedie); se esiste, non è vuoto, non termina con newline e il contenuto non inizia con newline, aggiunge un solo `\\n` di separazione. " +
+        describeWritableAreas(policy),
+      parameters: Type.Object({
+        path: Type.String({
+          minLength: 1,
+          description:
+            "Percorso del file nel workspace (es. notes/diario.md o persone/generale/scelte.md).",
+        }),
+        content: Type.String({
+          description: "Testo da aggiungere in coda al file.",
+        }),
+      }),
+      async execute(
+        _toolCallId: string,
+        input: { path?: unknown; content?: unknown },
+      ) {
+        const rawPath =
+          typeof input?.path === "string" ? input.path.trim() : "";
+        if (!rawPath) {
+          throw new Error("Aggiunta rifiutata: specifica `path`.");
+        }
+        if (typeof input?.content !== "string") {
+          throw new Error("Aggiunta rifiutata: `content` deve essere una stringa.");
+        }
+        const content = input.content;
+
+        const realTarget = resolveAndGuardWorkspaceTarget({
+          workspaceDir: params.workspaceDir,
+          instanceId,
+          allowSkillsWrite: params.allowSkillsWrite,
+          policy,
+          rawPath,
+          contentBytes: Buffer.byteLength(content, "utf8"),
+          label: "Aggiunta",
+        });
+
+        const exists = fs.existsSync(realTarget);
+        let existingSize = 0;
+        let separatorAdded = false;
+
+        if (exists) {
+          const stat = fs.statSync(realTarget);
+          if (!stat.isFile()) {
+            throw new Error(`Aggiunta rifiutata: "${rawPath}" non è un file.`);
+          }
+          existingSize = stat.size;
+          if (existingSize > 0 && content.length > 0 && !content.startsWith("\n")) {
+            const fd = fs.openSync(realTarget, "r");
+            try {
+              const lastByte = Buffer.alloc(1);
+              fs.readSync(fd, lastByte, 0, 1, existingSize - 1);
+              separatorAdded = lastByte[0] !== 0x0a;
+            } finally {
+              fs.closeSync(fd);
+            }
+          }
+        }
+
+        const payload = separatorAdded ? `\n${content}` : content;
+        const bytesAdded = Buffer.byteLength(payload, "utf8");
+        const totalBytes = existingSize + bytesAdded;
+
+        // La policy controlla la dimensione per scrittura sul singolo payload; qui
+        // verifichiamo anche la dimensione finale del file per evitare crescite oltre soglia.
+        if (totalBytes > policy.maxWriteBytes) {
+          throw new ToolPolicyViolationError(
+            `Aggiunta rifiutata: la dimensione finale (${totalBytes} byte) supera il limite di ${policy.maxWriteBytes} byte per singola scrittura.`,
+          );
+        }
+
+        if (exists) {
+          fs.appendFileSync(realTarget, payload, "utf8");
+        } else {
+          fs.mkdirSync(path.dirname(realTarget), { recursive: true });
+          fs.writeFileSync(realTarget, payload, "utf8");
+        }
+
+        const rel = relativeWorkspaceArtifactPath(params.workspaceDir, realTarget);
+        const displayPath = rel ?? rawPath;
+        const linesAdded =
+          content === ""
+            ? 0
+            : content.split("\n").length - (content.endsWith("\n") ? 1 : 0);
+
+        return jsonToolResult({
+          status: "ok",
+          path: displayPath,
+          created: !exists,
+          separatorAdded,
+          bytesAdded,
+          linesAdded,
+          totalBytes,
+          message: !exists
+            ? `Creato ${displayPath} (${bytesAdded} byte, ${linesAdded} righe).`
+            : `Aggiunti ${bytesAdded} byte (${linesAdded} righe) in coda a ${displayPath}${separatorAdded ? " (con newline di separazione)" : ""}.`,
+        });
       },
     } as CustomToolDefinition,
   ];
