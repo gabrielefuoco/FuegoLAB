@@ -148,6 +148,24 @@ export interface YacaIgnorato {
   il: string | null;
 }
 
+export interface YacaRisoluzioneSospettaAlternative {
+  itemId?: string;
+  tmdbId?: number;
+  medium?: string;
+  name?: string | null;
+  year?: string | null;
+}
+
+export interface YacaRisoluzioneSospetta {
+  itemId: string;
+  rawItemId?: string | null;
+  titolo: string | null;
+  motivo: string | null;
+  chiaveSuggerita?: string | null;
+  alternative?: YacaRisoluzioneSospettaAlternative[];
+  ignorato?: boolean;
+}
+
 export interface YacaStateResult {
   versioni: YacaVersioni;
   profilo: {
@@ -164,6 +182,7 @@ export interface YacaStateResult {
     libreria: number;
   };
   ignorati?: YacaIgnorato[];
+  risoluzioniSospette?: YacaRisoluzioneSospetta[];
   righe: YacaStateRowSummary[];
   cura: {
     versione: number;
@@ -184,6 +203,7 @@ export interface YacaPreviewCard {
   durata?: number | null;
   voto?: number;
   tmdbId?: number;
+  anime?: boolean;
 }
 
 export interface YacaHydratedRow {
@@ -612,6 +632,61 @@ export function normalizeYacaIgnorati(raw: unknown): YacaIgnorato[] {
   return out;
 }
 
+/**
+ * Normalizza `risoluzioniSospette` di `GET /api/agent/v1/state` (YACA v5 §5).
+ * Tollerante verso campi opzionali (`chiaveSuggerita`, `alternative`, `ignorato`).
+ */
+export function normalizeYacaRisoluzioniSospette(raw: unknown): YacaRisoluzioneSospetta[] {
+  if (!Array.isArray(raw)) return [];
+  const out: YacaRisoluzioneSospetta[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    const itemId = asNonEmptyString(rec.itemId);
+    if (!itemId) continue;
+    const rawItemId = asNonEmptyString(rec.rawItemId);
+    const chiaveSuggerita = asNonEmptyString(rec.chiaveSuggerita);
+    const rawAlt = Array.isArray(rec.alternative) ? rec.alternative : undefined;
+    const alternative: YacaRisoluzioneSospettaAlternative[] | undefined = rawAlt
+      ? rawAlt
+          .map((alt): YacaRisoluzioneSospettaAlternative | null => {
+            const a = asRecord(alt);
+            const altItemId = asNonEmptyString(a.itemId);
+            const tmdbId =
+              typeof a.tmdbId === "number" && Number.isFinite(a.tmdbId) ? a.tmdbId : undefined;
+            const medium = asNonEmptyString(a.medium);
+            const name = asNonEmptyString(a.name) ?? asNonEmptyString(a.titolo);
+            const rawYear = a.year ?? a.anno;
+            const year =
+              typeof rawYear === "string"
+                ? rawYear.trim().slice(0, 4) || null
+                : typeof rawYear === "number" && Number.isFinite(rawYear)
+                  ? String(rawYear)
+                  : null;
+            if (!altItemId && tmdbId === undefined) return null;
+            return {
+              ...(altItemId ? { itemId: altItemId } : {}),
+              ...(tmdbId !== undefined ? { tmdbId } : {}),
+              ...(medium ? { medium } : {}),
+              ...(name !== null ? { name } : {}),
+              ...(year !== null ? { year } : {}),
+            };
+          })
+          .filter((item): item is YacaRisoluzioneSospettaAlternative => item !== null)
+      : undefined;
+
+    out.push({
+      itemId,
+      ...(rawItemId ? { rawItemId } : {}),
+      titolo: asNonEmptyString(rec.titolo) ?? asNonEmptyString(rec.name),
+      motivo: asNonEmptyString(rec.motivo),
+      ...(chiaveSuggerita ? { chiaveSuggerita } : {}),
+      ...(alternative && alternative.length > 0 ? { alternative } : {}),
+      ...(typeof rec.ignorato === "boolean" ? { ignorato: rec.ignorato } : {}),
+    });
+  }
+  return out;
+}
+
 /** Normalizza l'elenco dei semi scartando le voci senza `tmdbId` valido. */
 export function normalizeYacaSeeds(raw: unknown): YacaSeed[] {
   if (!Array.isArray(raw)) return [];
@@ -775,6 +850,7 @@ function normalizePreviewPayload(
         ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
         ...(durata !== null ? { durata } : {}),
         ...(voto !== undefined ? { voto } : {}),
+        ...(typeof c.anime === "boolean" ? { anime: c.anime } : {}),
       };
     });
 
@@ -1582,6 +1658,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       ...(Array.isArray(rec.ignorati)
         ? { ignorati: normalizeYacaIgnorati(rec.ignorati) }
         : {}),
+      ...(Array.isArray(rec.risoluzioniSospette)
+        ? { risoluzioniSospette: normalizeYacaRisoluzioniSospette(rec.risoluzioniSospette) }
+        : {}),
       righe,
       cura: {
         versione: asFiniteNumber(curaRec.versione, 0),
@@ -2087,6 +2166,39 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       method: "POST",
       body: JSON.stringify(body),
     });
+
+  /**
+   * Applica un override per un item di libreria (`POST /api/profilo/libreria/:itemId/override`,
+   * YACA v5 §4.16) senza mutare il documento raw di Stremio.
+   */
+  const overrideLibraryItemForInstance = async (
+    instanceId: string,
+    itemId: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/profilo/libreria/${encodeURIComponent(itemId)}/override`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    );
+
+  /**
+   * Rimuove un item di libreria per id raw o chiave canonica (`DELETE /api/profilo/libreria/:itemId`,
+   * YACA v5 §4.16). Soft-delete + `ignoraSeme` lato YACA.
+   */
+  const removeLibraryItemForInstance = async (
+    instanceId: string,
+    itemId: string,
+    profileId?: string,
+  ): Promise<unknown> =>
+    requestForInstance(
+      instanceId,
+      `/api/profilo/libreria/${encodeURIComponent(itemId)}${profileQuerySuffix(profileId)}`,
+      { method: "DELETE" },
+    );
   /**
    * Legge in blocco i metadati Tier 1 dei semi da `POST /api/agent/v1/semi/dettagli`
    * (YACA v4 §4.5b), spezzando le chiavi canoniche in chunk da ≤100 elementi.
@@ -2193,6 +2305,8 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     ignoraSemeForInstance,
     togliIgnoraSemeForInstance,
     overrideMediumSemeForInstance,
+    overrideLibraryItemForInstance,
+    removeLibraryItemForInstance,
   };
 }
 

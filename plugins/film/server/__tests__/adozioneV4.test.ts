@@ -134,7 +134,7 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
     const batchChunks: string[][] = [];
 
     const h = createHarness((call) => {
-      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+      if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
         return jsonResponse({
           righe: [
             {
@@ -272,7 +272,7 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
     };
 
     const h = createHarness((call) => {
-      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+      if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
         return jsonResponse({ righe: [] });
       }
       if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
@@ -318,7 +318,7 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
     let getCount = 0;
     let putCount = 0;
     const h = createHarness((call) => {
-      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+      if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
         return jsonResponse({ righe: [] });
       }
       if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
@@ -378,7 +378,7 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
   test("analizza_home vincoli: ['no anime'] + dettagliSemi usa una sola batch POST /semi/dettagli senza raffica /meta/", async () => {
     const batchCalls: string[][] = [];
     const h = createHarness((call) => {
-      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+      if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
         return jsonResponse({
           righe: [
             {
@@ -443,7 +443,7 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
 
   test("riaccensione esplicita di riga motore presente in righeMotore.riattivate nativo non genera falso avviso", async () => {
     const h = createHarness((call) => {
-      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+      if (call.method === "GET" && call.path.startsWith("/api/agent/v1/rows")) {
         return jsonResponse({
           righe: [
             {
