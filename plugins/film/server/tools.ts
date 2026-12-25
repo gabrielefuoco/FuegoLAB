@@ -274,6 +274,12 @@ const RowsParamsSchema = Type.Object({
       description: "Alias di `dettagliSemi`.",
     }),
   ),
+  incluseNascoste: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true inoltra `?nascoste=1` a YACA per includere anche le righe nascoste con `riga.nascondi` (compaiono con `nascosta: true` e `stato: \"spenta\"`). Default false (escluse).",
+    }),
+  ),
 });
 
 const CureParamsSchema = Type.Object({
@@ -601,7 +607,7 @@ const CureOperationSchema = Type.Union(
       {
         additionalProperties: false,
         description:
-          "Nasconde in modo reversibile una riga del motore già spenta (default `nascosto: true`; `false` per ripristinarla). Le righe nascoste spariscono da `righe`, stato, pannello e manifest e compaiono in `righeMotore.nascoste` in compilazione. Non vale per le righe dell'agente (lì usa `riga.togli`).",
+          "Nasconde in modo reversibile una riga del motore già spenta (default `nascosto: true`; `false` per ripristinarla): è la rimozione reversibile dalla home/manifest (non esiste un `riga.elimina` definitivo). Le righe nascoste spariscono da `righe` (salvo `incluseNascoste: true`), stato, pannello e manifest e compaiono in `righeMotore.nascoste` in compilazione. Non vale per le righe dell'agente (lì usa `riga.togli`).",
       },
     ),
     Type.Object(
@@ -2367,6 +2373,7 @@ function compactRow(entry: unknown, maxTitoli: number) {
     ...(typeof row.anteprimabile === "boolean"
       ? { anteprimabile: row.anteprimabile }
       : {}),
+    ...(typeof row.nascosta === "boolean" ? { nascosta: row.nascosta } : {}),
     totaleTitoli: rawTitoli.length,
     titoliTroncati: rawTitoli.length > maxTitoli,
     titoli: rawTitoli.slice(0, maxTitoli),
@@ -4678,7 +4685,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe correnti della home con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`modifica_cura\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
+        `Legge le righe correnti della home con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`nascosta\` (quando presente, con \`incluseNascoste: true\`), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`modifica_cura\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Di default esclude le righe nascoste: passa \`incluseNascoste: true\` (\`?nascoste=1\`) per vederle (compaiono con \`nascosta: true\` e \`stato: "spenta"\`; per ripristinarle usa \`modifica_cura\` con \`nascondiRiga { rowId, nascosto: false }\`). Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4689,9 +4696,11 @@ export function createTools(
             MAX_TITLES_LIMIT,
           );
           const wantDetails = params.dettagliSemi === true || params.dettagli === true;
+          const wantHidden = params.incluseNascoste === true;
           const qs = buildQuery({
             profileId: params.profileId,
             ...(wantDetails ? { dettagli: "1" } : {}),
+            ...(wantHidden ? { nascoste: "1" } : {}),
           });
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
