@@ -170,6 +170,7 @@ const PROFILE_TOOLS = [
 
 const CATALOG_LIBRARY_TOOLS = [
   "cataloghi",
+  "valuta_cataloghi",
   "attiva_catalogo",
   "ordina_cataloghi",
   "catalogo_manuale",

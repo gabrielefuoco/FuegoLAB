@@ -66,6 +66,7 @@ import {
   YacaApiError,
   extractSafeHost,
   isYacaProfileTipo,
+  normalizzaIdCard,
   normalizzaSemiChiavi,
   normalizeYacaIgnorati,
   normalizeYacaRisoluzioniSospette,
@@ -73,6 +74,7 @@ import {
   type YacaClient,
   type YacaExploreEntry,
   type YacaExploreGroupKey,
+  type YacaExploreResult,
   type YacaIgnorato,
   type YacaRisoluzioneSospetta,
   type YacaSeed,
@@ -128,6 +130,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   duplica_profilo: "Duplico il profilo...",
   proponi_voti: "Preparo la card dei voti...",
   cataloghi: "Leggo i cataloghi del profilo...",
+  valuta_cataloghi: "Valuto la qualità dei cataloghi...",
   attiva_catalogo: "Aggiorno il catalogo e compilo...",
   ordina_cataloghi: "Riordino i cataloghi e compilo...",
   catalogo_manuale: "Leggo i cataloghi manuali...",
@@ -165,6 +168,17 @@ const DEFAULT_NEIGHBORS_K = 20;
 const MAX_SEARCH_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 15;
 const MAX_PREVIEW_CARDS = 20;
+const MAX_PREVIEW_BATCH_IDS = 10;
+const PREVIEW_BATCH_CONCURRENCY = 3;
+const DEFAULT_EVALUATE_SAMPLE = 10;
+const MAX_EVALUATE_SAMPLE = 20;
+const MAX_EVALUATE_CATALOGS = 20;
+const MAX_EVALUATE_EXAMPLES = 5;
+const DEFAULT_EVALUATE_GROUPS: readonly YacaExploreGroupKey[] = [
+  "suggerimenti",
+  "watchlist",
+  "creazioni",
+];
 const MAX_CATALOGS_PER_GROUP = 50;
 const MAX_CATALOGS_LIMIT = 200;
 const MAX_MANUAL_CATALOG_TITLES = 200;
@@ -364,7 +378,15 @@ const PreviewParamsSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 128,
-      description: "Id catalogo o preset di cui generare l'anteprima.",
+      description:
+        "Id catalogo o preset di cui generare l'anteprima (il `type` viene dedotto da `cataloghi` e `righe` se omesso).",
+    }),
+  ),
+  ids: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 128 }), {
+      minItems: 1,
+      maxItems: MAX_PREVIEW_BATCH_IDS,
+      description: `Lista di id catalogo da anteprimare in batch (max ${MAX_PREVIEW_BATCH_IDS}) con concorrenza limitata e forma compatta per id. Non combinabile con \`id\`/\`rowId\`/\`prompt\`/\`testo\`/\`filters\`.`,
     }),
   ),
   rowId: Type.Optional(
@@ -378,7 +400,7 @@ const PreviewParamsSchema = Type.Object({
   type: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
-        "Tipo di contenuto dell'anteprima: movie o series. Opzionale se passi `rowId` (viene dedotto dalla riga); se lo passi comunque deve coincidere con il medium della riga.",
+        "Tipo di contenuto dell'anteprima: movie o series. Opzionale se passi `rowId` o un `id` di catalogo noto (viene dedotto da `cataloghi`/`righe`); se lo passi comunque deve coincidere con il medium noto.",
     }),
   ),
   filters: Type.Optional(
@@ -1044,6 +1066,40 @@ const CatalogsParamsSchema = Type.Object({
       minimum: 1,
       maximum: MAX_CATALOGS_LIMIT,
       description: `Numero massimo di cataloghi restituiti per gruppo (default ${MAX_CATALOGS_PER_GROUP}, max ${MAX_CATALOGS_LIMIT}).`,
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const EvaluateCatalogsParamsSchema = Type.Object({
+  ids: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 128 }), {
+      minItems: 1,
+      maxItems: MAX_EVALUATE_CATALOGS,
+      description: `Lista di id catalogo da valutare (max ${MAX_EVALUATE_CATALOGS}). Se omessa usa \`gruppi\`.`,
+    }),
+  ),
+  gruppi: Type.Optional(
+    Type.Array(
+      Type.Union([
+        Type.Literal("suggerimenti"),
+        Type.Literal("watchlist"),
+        Type.Literal("creazioni"),
+        Type.Literal("tutti"),
+      ]),
+      {
+        minItems: 1,
+        maxItems: 4,
+        description:
+          "Gruppi di Esplora da valutare (default: `suggerimenti`, `watchlist`, `creazioni`). Ignorato se passi `ids`.",
+      },
+    ),
+  ),
+  campione: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_EVALUATE_SAMPLE,
+      description: `Numero di card dell'anteprima su cui calcolare le metriche qualità (1-${MAX_EVALUATE_SAMPLE}, default ${DEFAULT_EVALUATE_SAMPLE}).`,
     }),
   ),
   profileId: OptionalProfileId,
@@ -3319,7 +3375,7 @@ function compactPreviewCard(raw: unknown) {
   const voto = typeof c.voto === "number" && Number.isFinite(c.voto) ? c.voto : undefined;
 
   return {
-    id: asString(c.id) ?? "",
+    id: normalizzaIdCard(c.id),
     titolo,
     anno,
     poster: asString(c.poster),
@@ -3328,6 +3384,382 @@ function compactPreviewCard(raw: unknown) {
     ...(durata !== undefined ? { durata } : {}),
     ...(typeof c.badgeIta === "boolean" ? { badgeIta: c.badgeIta } : {}),
     ...(typeof c.anime === "boolean" ? { anime: c.anime } : {}),
+  };
+}
+
+type CompactPreviewCard = ReturnType<typeof compactPreviewCard>;
+
+interface CatalogPreviewHint {
+  id: string;
+  nome?: string;
+  type: FilmMedium | null;
+  source: "catalogo" | "riga";
+  rowId?: string;
+  catalogId?: string;
+  spenta?: boolean;
+  anteprimabile?: boolean;
+}
+
+function inferTypeFromExploreEntry(entry: YacaExploreEntry): FilmMedium | null {
+  if (entry.media === "movie" || entry.media === "series") return entry.media;
+  if (entry.stremioType === "movie" || entry.stremioType === "series") {
+    return entry.stremioType;
+  }
+  if (entry.tipo === "film") return "movie";
+  if (entry.tipo === "serie") return "series";
+  return inferTypeFromCatalogId(entry.id);
+}
+
+function inferTypeFromCatalogId(id: string): FilmMedium | null {
+  const lower = id.trim().toLowerCase();
+  if (/(?:^|_)(?:movie|film)$/.test(lower)) return "movie";
+  if (/(?:^|_)(?:series|serie|tv)$/.test(lower)) return "series";
+  return null;
+}
+
+/**
+ * Costruisce un indice unificato `id -> { type, nome, source }` combinando Esplora
+ * (`/api/profilo/cataloghi`: watchlist, preset, creazioni, suggerimenti) e righe vive.
+ * Così `anteprima` e `valuta_cataloghi` deducono il `type` senza chiedere all'utente.
+ */
+function buildCatalogPreviewIndex(
+  explore: YacaExploreResult | null,
+  liveRows: Array<Record<string, unknown>> | null,
+): Map<string, CatalogPreviewHint> {
+  const index = new Map<string, CatalogPreviewHint>();
+  if (explore) {
+    for (const key of YACA_EXPLORE_GROUP_ORDER) {
+      const list = explore.gruppi[key];
+      if (!list) continue;
+      for (const entry of list) {
+        if (!entry.id || index.has(entry.id)) continue;
+        index.set(entry.id, {
+          id: entry.id,
+          nome: entry.nome || undefined,
+          type: inferTypeFromExploreEntry(entry),
+          source: "catalogo",
+          catalogId: entry.id,
+        });
+      }
+    }
+  }
+  if (liveRows) {
+    for (const row of liveRows) {
+      const rowId = asString(row.rowId);
+      const catalogId = asString(row.catalog_id);
+      const rowMedium = normalizeFilmMedium(row.medium);
+      const rowName = asString(row.nome) ?? undefined;
+      const spenta = asString(row.stato) === "spenta";
+      const anteprimabile =
+        typeof row.anteprimabile === "boolean" ? row.anteprimabile : undefined;
+      if (catalogId && !index.has(catalogId)) {
+        index.set(catalogId, {
+          id: catalogId,
+          nome: rowName,
+          type: rowMedium,
+          source: "riga",
+          rowId: rowId ?? undefined,
+          catalogId,
+          spenta,
+          anteprimabile,
+        });
+      } else if (catalogId) {
+        const existing = index.get(catalogId)!;
+        if (!existing.type && rowMedium) existing.type = rowMedium;
+        if (!existing.nome && rowName) existing.nome = rowName;
+        if (!existing.rowId && rowId) existing.rowId = rowId;
+      }
+      if (rowId && !index.has(rowId)) {
+        index.set(rowId, {
+          id: rowId,
+          nome: rowName,
+          type: rowMedium,
+          source: "riga",
+          rowId,
+          catalogId: catalogId ?? undefined,
+          spenta,
+          anteprimabile,
+        });
+      }
+    }
+  }
+  return index;
+}
+
+async function loadCatalogPreviewContext(
+  yaca: YacaClient,
+  instanceId: string,
+  profileId: string | undefined,
+): Promise<{
+  explore: YacaExploreResult | null;
+  liveRows: Array<Record<string, unknown>> | null;
+  index: Map<string, CatalogPreviewHint>;
+}> {
+  const [exploreRes, rowsRes] = await Promise.allSettled([
+    yaca.getExploreForInstance(instanceId, profileId),
+    fetchLiveRows(yaca, instanceId, profileId),
+  ]);
+  const explore = exploreRes.status === "fulfilled" ? exploreRes.value : null;
+  const liveRows = rowsRes.status === "fulfilled" ? rowsRes.value : null;
+  return {
+    explore,
+    liveRows,
+    index: buildCatalogPreviewIndex(explore, liveRows),
+  };
+}
+
+function collectLiveRowCardIds(
+  liveRows: Array<Record<string, unknown>> | null,
+): Set<string> {
+  const ids = new Set<string>();
+  if (!liveRows) return ids;
+  for (const row of liveRows) {
+    if (asString(row.stato) === "spenta") continue;
+    const rawCards = Array.isArray(row.card)
+      ? row.card
+      : Array.isArray(row.titoli)
+        ? row.titoli
+        : [];
+    for (const raw of rawCards) {
+      const rec = asRecord(raw);
+      const id = normalizzaIdCard(rec.id ?? rec.chiave);
+      if (id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+function isTransientPreviewError(err: unknown): boolean {
+  return (
+    err instanceof YacaApiError &&
+    (err.kind === "timeout" ||
+      err.httpStatus === 502 ||
+      err.httpStatus === 503 ||
+      err.httpStatus === 504)
+  );
+}
+
+function isTypeRelatedPreviewError(code: string | undefined, message: string | undefined): boolean {
+  const haystack = `${code ?? ""} ${message ?? ""}`.toLowerCase();
+  return haystack.includes("tipo incoerente") || haystack.includes("type_incoerente") || haystack.includes("tipo non");
+}
+
+interface CatalogPreviewOutcome {
+  ok: boolean;
+  id: string;
+  nome?: string;
+  type?: FilmMedium;
+  total?: number;
+  troncato?: boolean;
+  cards?: CompactPreviewCard[];
+  spenta?: boolean;
+  diagnosi?: unknown;
+  tentativi: number;
+  code?: string;
+  httpStatus?: number;
+  message?: string;
+  hint?: string;
+}
+
+/**
+ * Esegue l'anteprima di un singolo catalogo `id`, riusando l'indice precaricato di
+ * Esplora/righe per dedurre `type` e un breve retry sui timeout/502/503/504 transitori.
+ */
+async function executeCatalogIdPreview(
+  yaca: YacaClient,
+  instanceId: string,
+  options: {
+    id: string;
+    explicitType?: FilmMedium;
+    profileId?: string;
+    index: Map<string, CatalogPreviewHint>;
+  },
+): Promise<CatalogPreviewOutcome> {
+  const hintEntry = options.index.get(options.id);
+  const nome = hintEntry?.nome;
+  const knownType = hintEntry?.type ?? inferTypeFromCatalogId(options.id);
+
+  if (options.explicitType && knownType && options.explicitType !== knownType) {
+    return {
+      ok: false,
+      id: options.id,
+      ...(nome ? { nome } : {}),
+      tentativi: 0,
+      code: "type_incoerente",
+      httpStatus: 400,
+      message: `Il \`type\` richiesto ("${options.explicitType}") non coincide con il tipo del catalogo "${options.id}" ("${knownType}").`,
+      hint: `Riprova con \`type: "${knownType}"\` oppure ometti \`type\`.`,
+    };
+  }
+
+  const resolvedId =
+    hintEntry?.source === "riga" && hintEntry.catalogId && hintEntry.rowId === options.id
+      ? hintEntry.catalogId
+      : options.id;
+  const resolvedType = options.explicitType ?? knownType ?? undefined;
+
+  const body: Record<string, unknown> = { id: resolvedId };
+  if (resolvedType) body.type = resolvedType;
+  if (options.profileId) body.profileId = options.profileId;
+
+  let tentativi = 0;
+  let payload: Record<string, unknown> | null = null;
+  let lastErr: unknown = null;
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    tentativi = attempt;
+    try {
+      payload = asRecord(
+        await yaca.requestForInstance(instanceId, "/api/configurazione/anteprima", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      );
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2 && isTransientPreviewError(err)) {
+        continue;
+      }
+      break;
+    }
+  }
+
+  if (lastErr !== null) {
+    const errCode = lastErr instanceof YacaApiError ? lastErr.code : "anteprima_errore";
+    const errMsg =
+      lastErr instanceof Error ? lastErr.message : "Errore nella generazione dell'anteprima.";
+    const httpStatus =
+      lastErr instanceof YacaApiError ? lastErr.httpStatus ?? lastErr.status : undefined;
+    const isTypeErr = isTypeRelatedPreviewError(errCode, errMsg);
+    const suggestedHint = isTypeErr
+      ? knownType
+        ? `Usa \`type: "${knownType}"\`.`
+        : "Specifica esplicitamente `type: \"movie\"` oppure `type: \"series\"`."
+      : undefined;
+    return {
+      ok: false,
+      id: options.id,
+      ...(nome ? { nome } : {}),
+      tentativi,
+      code: errCode,
+      ...(httpStatus !== undefined ? { httpStatus } : {}),
+      message: errMsg,
+      ...(suggestedHint ? { hint: suggestedHint } : {}),
+    };
+  }
+
+  const safePayload = payload ?? {};
+  if (safePayload.error || safePayload.errore) {
+    const errObj = asRecord(safePayload.error ?? safePayload.errore);
+    const code = asString(errObj.code) ?? "anteprima_errore";
+    const message =
+      asString(errObj.message) ??
+      asString(safePayload.error) ??
+      asString(safePayload.errore) ??
+      "Errore nella generazione dell'anteprima.";
+    const suggestedHint = isTypeRelatedPreviewError(code, message)
+      ? knownType
+        ? `Usa \`type: "${knownType}"\`.`
+        : "Specifica esplicitamente `type: \"movie\"` oppure `type: \"series\"`."
+      : undefined;
+    return {
+      ok: false,
+      id: options.id,
+      ...(nome ? { nome } : {}),
+      tentativi,
+      code,
+      message,
+      ...(suggestedHint ? { hint: suggestedHint } : {}),
+    };
+  }
+
+  const rawCards = Array.isArray(safePayload.cards)
+    ? safePayload.cards
+    : Array.isArray(safePayload.items)
+      ? safePayload.items
+      : [];
+  const total = typeof safePayload.total === "number" ? safePayload.total : rawCards.length;
+
+  if (rawCards.length === 0 && total === 0 && !diagnosiHasCandidates(safePayload.diagnosi)) {
+    const typeHint = knownType
+      ? `Verifica con \`type: "${knownType}"\` o controlla l'id in \`cataloghi\`/\`righe\`.`
+      : `Se il tipo non è deducibile, riprova passando \`type: "movie"\` oppure \`type: "series"\`.`;
+    return {
+      ok: false,
+      id: options.id,
+      ...(nome ? { nome } : {}),
+      tentativi,
+      code: "non_trovato",
+      httpStatus: 404,
+      message: resolvedType
+        ? `Catalogo o id non trovato (o type "${resolvedType}" incoerente) per "${options.id}": YACA ha restituito 0 card senza candidati.`
+        : `Catalogo o id non trovato (o \`type\` non deducibile) per "${options.id}": specifica \`type: "movie"\` o \`type: "series"\`.`,
+      hint: typeHint,
+    };
+  }
+
+  const cards = rawCards.slice(0, MAX_PREVIEW_CARDS).map(compactPreviewCard);
+  const payloadType = normalizeFilmMedium(safePayload.type) ?? resolvedType;
+
+  return {
+    ok: true,
+    id: options.id,
+    nome: asString(safePayload.name) ?? nome,
+    ...(payloadType ? { type: payloadType } : {}),
+    ...(safePayload.spenta === true ? { spenta: true } : {}),
+    ...(safePayload.diagnosi !== undefined ? { diagnosi: safePayload.diagnosi } : {}),
+    total,
+    troncato: rawCards.length > MAX_PREVIEW_CARDS,
+    cards,
+    tentativi,
+  };
+}
+
+/**
+ * Calcola le metriche sintetiche di qualità di un catalogo a partire dalle card
+ * dell'anteprima (nessun URL, poster o token negli esempi).
+ */
+export function calcolaMetricheQualitaCatalogo(
+  cards: readonly CompactPreviewCard[],
+  campione: number,
+  liveRowCardIds?: ReadonlySet<string>,
+): {
+  votoMedio: number | null;
+  quotaSotto7: number | null;
+  quotaAnime: number | null;
+  esempi: Array<{ titolo: string; anno: string; voto: number | null }>;
+  sovrapposizioneConRighe?: number;
+} {
+  const sample = cards.slice(0, Math.max(1, campione));
+  const voti = sample
+    .map((c) => c.voto)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 0);
+  const votoMedio =
+    voti.length > 0 ? round2(voti.reduce((acc, v) => acc + v, 0) / voti.length) : null;
+  const quotaSotto7 =
+    voti.length > 0 ? round2(voti.filter((v) => v < 7).length / voti.length) : null;
+  const quotaAnime =
+    sample.length > 0
+      ? round2(sample.filter((c) => c.anime === true).length / sample.length)
+      : null;
+  const esempi = sample.slice(0, MAX_EVALUATE_EXAMPLES).map((c) => ({
+    titolo: c.titolo,
+    anno: c.anno,
+    voto: typeof c.voto === "number" && Number.isFinite(c.voto) && c.voto > 0 ? c.voto : null,
+  }));
+  const overlap =
+    liveRowCardIds && liveRowCardIds.size > 0
+      ? sample.filter((c) => c.id && liveRowCardIds.has(c.id)).length
+      : undefined;
+
+  return {
+    votoMedio,
+    quotaSotto7,
+    quotaAnime,
+    esempi,
+    ...(overlap !== undefined ? { sovrapposizioneConRighe: overlap } : {}),
   };
 }
 
@@ -4348,26 +4780,258 @@ export function createTools(
       name: "anteprima",
       label: FILM_TOOL_LABELS.anteprima!,
       description:
-        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`) oppure di una riga corrente (`rowId`, mappato automaticamente su `catalog_id`/`rowId` e `type` della riga). Supporta le righe spente con titoli salvati (YACA v5: restituisce `spenta: true` e card reali con `anime`); restituisce `code: \"riga_spenta\"` se YACA risponde 409 o la riga non è anteprimabile. Risponde con errore esplicito se l'id è sconosciuto o il `type` è incoerente/indeducibile (mai `total: 0` silenzioso). Restituisce fino a 20 card compatte (titolo, anno, poster, type, voto, durata, badgeIta, anime) e la diagnosi (oppure intenti/queries/motivi per la sintassi YACA).",
+        "Esegue l'anteprima di una ricerca in sintassi YACA (`prompt` o `testo`), di un catalogo (`id` o `filters`), di più cataloghi in batch (`ids`, max 10 con concorrenza limitata) oppure di una riga corrente (`rowId`, mappato automaticamente su `catalog_id`/`rowId` e `type` della riga). Per `id`/`ids` di cataloghi noti (watchlist, preset, creazioni, suggerimenti o righe) deduce automaticamente `type` da `/api/profilo/cataloghi` e `righe`; se il tipo resta indeducibile l'errore suggerisce il `type`. Normalizza gli id card doppi (`tmdb:tv:<id>`/`tmdb:movie:<id>` → `tv:<id>`/`movie:<id>`). Supporta le righe spente con titoli salvati (YACA v5: restituisce `spenta: true` e card reali con `anime`); restituisce `code: \"riga_spenta\"` se YACA risponde 409 o la riga non è anteprimabile. Restituisce fino a 20 card compatte e la diagnosi.",
       parameters: PreviewParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof PreviewParamsSchema>) {
         const prompt = params.prompt?.trim();
         const testo = params.testo?.trim();
         const rawId = params.id?.trim();
+        const rawIds = params.ids;
         const rowId = params.rowId?.trim();
         const profileId = params.profileId?.trim() || undefined;
         const hasFilters = Boolean(params.filters && typeof params.filters === "object");
+
+        if (rawIds && rawIds.length > 0) {
+          if (prompt || testo || rawId || rowId || hasFilters) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message:
+                "Con `ids` non puoi combinare `id`, `rowId`, `prompt`, `testo` o `filters`.",
+            });
+          }
+          const uniqueIds = [
+            ...new Set(rawIds.map((entry) => entry.trim()).filter((entry) => entry.length > 0)),
+          ];
+          if (uniqueIds.length === 0) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Indica almeno un `id` valido in `ids`.",
+            });
+          }
+          if (uniqueIds.length > MAX_PREVIEW_BATCH_IDS) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: `Massimo ${MAX_PREVIEW_BATCH_IDS} id per chiamata batch.`,
+            });
+          }
+          return runCall(async (instanceId) => {
+            const { index } = await loadCatalogPreviewContext(yaca, instanceId, profileId);
+            const outcomes = await mapWithConcurrency(
+              uniqueIds,
+              PREVIEW_BATCH_CONCURRENCY,
+              (catalogId) =>
+                executeCatalogIdPreview(yaca, instanceId, {
+                  id: catalogId,
+                  explicitType: params.type,
+                  profileId,
+                  index,
+                }),
+            );
+            const risultati = outcomes.map((res) =>
+              res.ok
+                ? {
+                    id: res.id,
+                    ...(res.nome ? { nome: res.nome } : {}),
+                    ...(res.type ? { type: res.type } : {}),
+                    ...(res.spenta ? { spenta: true } : {}),
+                    ...(res.diagnosi !== undefined ? { diagnosi: res.diagnosi } : {}),
+                    total: res.total ?? 0,
+                    troncato: res.troncato ?? false,
+                    cards: res.cards ?? [],
+                    tentativi: res.tentativi,
+                  }
+                : {
+                    id: res.id,
+                    ...(res.nome ? { nome: res.nome } : {}),
+                    status: "error" as const,
+                    code: res.code ?? "anteprima_errore",
+                    message: res.message ?? "Errore nella generazione dell'anteprima.",
+                    ...(res.hint ? { hint: res.hint } : {}),
+                    tentativi: res.tentativi,
+                  },
+            );
+            const ok = outcomes.filter((r) => r.ok).length;
+            const maxTentativi = outcomes.reduce((m, r) => Math.max(m, r.tentativi), 1);
+            return {
+              totale: risultati.length,
+              ok,
+              errori: risultati.length - ok,
+              tentativi: maxTentativi,
+              risultati,
+            };
+          });
+        }
 
         if (!prompt && !testo && !rawId && !rowId && !hasFilters) {
           return textResult({
             status: "error",
             code: "richiesta_non_valida",
             message:
-              "Indica `prompt` (sintassi YACA), `testo`, `id`, `rowId` oppure `filters`.",
+              "Indica `prompt` (sintassi YACA), `testo`, `id`, `ids`, `rowId` oppure `filters`.",
           });
         }
 
         return runCall(async (instanceId) => {
+          // Percorso rapido per `id` singolo: prova prima YACA direttamente (zero chiamate
+          // extra quando l'id funziona subito) e deduce il `type` da Esplora/righe solo se
+          // serve evitare «Tipo incoerente» o spiegare un risultato vuoto/ambiguo.
+          if (rawId && !rowId && !prompt && !testo && !hasFilters) {
+            const directBody: Record<string, unknown> = { id: rawId };
+            if (params.type) directBody.type = params.type;
+            if (profileId) directBody.profileId = profileId;
+
+            let directPayload: Record<string, unknown> | null = null;
+            let directErr: unknown = null;
+            try {
+              directPayload = asRecord(
+                await yaca.requestForInstance(instanceId, "/api/configurazione/anteprima", {
+                  method: "POST",
+                  body: JSON.stringify(directBody),
+                }),
+              );
+            } catch (err) {
+              directErr = err;
+            }
+
+            const directErrCode =
+              directErr instanceof YacaApiError ? directErr.code : undefined;
+            const directErrMsg =
+              directErr instanceof Error ? directErr.message : undefined;
+            const directPayloadErr =
+              directPayload && (directPayload.error || directPayload.errore)
+                ? asRecord(directPayload.error ?? directPayload.errore)
+                : null;
+            const isDirectTypeErr =
+              isTypeRelatedPreviewError(directErrCode, directErrMsg) ||
+              (directPayloadErr !== null &&
+                isTypeRelatedPreviewError(
+                  asString(directPayloadErr.code) ?? undefined,
+                  asString(directPayloadErr.message) ??
+                    asString(directPayload?.error) ??
+                    asString(directPayload?.errore) ??
+                    undefined,
+                ));
+            const directCards = directPayload
+              ? Array.isArray(directPayload.cards)
+                ? directPayload.cards
+                : Array.isArray(directPayload.items)
+                  ? directPayload.items
+                  : []
+              : [];
+            const directTotal =
+              directPayload && typeof directPayload.total === "number"
+                ? directPayload.total
+                : directCards.length;
+            const isDirectEmpty =
+              directErr === null &&
+              directPayloadErr === null &&
+              directCards.length === 0 &&
+              directTotal === 0 &&
+              !diagnosiHasCandidates(directPayload?.diagnosi);
+
+            if (directErr === null && directPayloadErr === null && !isDirectEmpty) {
+              const cards = directCards.slice(0, MAX_PREVIEW_CARDS).map(compactPreviewCard);
+              return {
+                ...(directPayload!.name !== undefined ? { name: directPayload!.name } : {}),
+                ...(directPayload!.type !== undefined ? { type: directPayload!.type } : {}),
+                ...(directPayload!.spenta === true ? { spenta: true } : {}),
+                ...(directPayload!.diagnosi !== undefined
+                  ? { diagnosi: directPayload!.diagnosi }
+                  : {}),
+                total: directTotal,
+                troncato: directCards.length > MAX_PREVIEW_CARDS,
+                cards,
+              };
+            }
+
+            if (isDirectTypeErr || isDirectEmpty) {
+              const { index } = await loadCatalogPreviewContext(yaca, instanceId, profileId);
+              const hintEntry = index.get(rawId);
+              const knownType = hintEntry?.type ?? inferTypeFromCatalogId(rawId);
+
+              // Se l'utente ha passato un `type` sbagliato rispetto al catalogo noto,
+              // rispondiamo subito con il suggerimento esplicito del tipo corretto.
+              if (params.type && knownType && params.type !== knownType) {
+                return {
+                  status: "error",
+                  code: "type_incoerente",
+                  httpStatus: 400,
+                  message: `Il \`type\` richiesto ("${params.type}") non coincide con il tipo del catalogo "${rawId}" ("${knownType}").`,
+                  hint: `Riprova con \`type: "${knownType}"\` oppure ometti \`type\`.`,
+                };
+              }
+
+              // Se l'id passato è in realtà un `rowId`, segnaliamo il parametro corretto.
+              if (
+                hintEntry?.source === "riga" &&
+                hintEntry.rowId === rawId &&
+                hintEntry.catalogId &&
+                hintEntry.catalogId !== rawId
+              ) {
+                return {
+                  status: "error",
+                  code: "richiesta_non_valida",
+                  httpStatus: 400,
+                  message: `"${rawId}" è un \`rowId\`, non un \`catalog_id\`: usa il parametro \`rowId\` oppure \`id: "${hintEntry.catalogId}"\`.`,
+                };
+              }
+
+              // Se il tipo non era passato ed è stato appena dedotto, ritenta una volta
+              // con il `type` corretto così l'errore «Tipo incoerente» sparisce.
+              if (!params.type && knownType) {
+                const retried = await executeCatalogIdPreview(yaca, instanceId, {
+                  id: rawId,
+                  explicitType: knownType,
+                  profileId,
+                  index,
+                });
+                if (retried.ok) {
+                  return {
+                    ...(retried.nome ? { name: retried.nome } : {}),
+                    ...(retried.type ? { type: retried.type } : {}),
+                    id: retried.id,
+                    ...(retried.diagnosi !== undefined ? { diagnosi: retried.diagnosi } : {}),
+                    total: retried.total ?? 0,
+                    troncato: retried.troncato ?? false,
+                    cards: retried.cards ?? [],
+                  };
+                }
+                return {
+                  status: "error",
+                  code: retried.code ?? "anteprima_errore",
+                  ...(retried.httpStatus !== undefined ? { httpStatus: retried.httpStatus } : {}),
+                  message: retried.message ?? "Errore nella generazione dell'anteprima.",
+                  ...(retried.hint ? { hint: retried.hint } : {}),
+                };
+              }
+
+              return {
+                status: "error",
+                code: "non_trovato",
+                httpStatus: 404,
+                message: `Catalogo o id non trovato (o type "${params.type ?? "non specificato"}" incoerente) per "${rawId}": YACA ha restituito 0 card senza candidati.`,
+                hint: `Verifica \`id\`/\`rowId\` e \`type\` ("movie"|"series") con \`righe\` o \`cataloghi\`.`,
+              };
+            }
+
+            if (directPayloadErr) {
+              return {
+                status: "error",
+                code: asString(directPayloadErr.code) ?? "anteprima_errore",
+                message:
+                  asString(directPayloadErr.message) ??
+                  asString(directPayload?.error) ??
+                  asString(directPayload?.errore) ??
+                  "Errore nella generazione dell'anteprima.",
+              };
+            }
+
+            if (directErr) throw directErr;
+          }
+
           let resolvedId = rawId;
           let resolvedType = params.type;
           let rowIsSpenta = false;
@@ -6374,6 +7038,140 @@ export function createTools(
             totaliDisponibili,
             troncato,
             gruppi,
+          };
+        });
+      },
+    },
+
+    {
+      name: "valuta_cataloghi",
+      label: FILM_TOOL_LABELS.valuta_cataloghi!,
+      description:
+        `Valuta la qualità di uno o più cataloghi Esplora prima di attivarli: chiama l'anteprima (riusando la deduzione automatica di \`type\` e la concorrenza limitata) e restituisce per ogni catalogo \`{ id, nome, totale?, votoMedio, quotaSotto7, quotaAnime, esempi: [{ titolo, anno, voto }] (fino a ${MAX_EVALUATE_EXAMPLES}), sovrapposizioneConRighe?, errore? }\`. Output compatto senza URL né token. Passa \`ids\` oppure \`gruppi\` (default: suggerimenti, watchlist, creazioni) e \`campione\` (1-${MAX_EVALUATE_SAMPLE}, default ${DEFAULT_EVALUATE_SAMPLE}).`,
+      parameters: EvaluateCatalogsParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof EvaluateCatalogsParamsSchema>) {
+        const profileId = params.profileId?.trim() || undefined;
+        const campione = clampInt(
+          params.campione,
+          DEFAULT_EVALUATE_SAMPLE,
+          1,
+          MAX_EVALUATE_SAMPLE,
+        );
+
+        return runCall(async (instanceId) => {
+          const { explore, liveRows, index } = await loadCatalogPreviewContext(
+            yaca,
+            instanceId,
+            profileId,
+          );
+          const liveRowCardIds = collectLiveRowCardIds(liveRows);
+
+          const targets: Array<{ id: string; nome?: string }> = [];
+          const seen = new Set<string>();
+          let troncato = false;
+
+          if (params.ids && params.ids.length > 0) {
+            for (const raw of params.ids) {
+              const id = raw.trim();
+              if (!id || seen.has(id)) continue;
+              seen.add(id);
+              targets.push({ id, nome: index.get(id)?.nome });
+            }
+          } else {
+            const requestedGroups: readonly YacaExploreGroupKey[] =
+              params.gruppi && params.gruppi.length > 0
+                ? params.gruppi
+                : DEFAULT_EVALUATE_GROUPS;
+            if (explore) {
+              for (const group of requestedGroups) {
+                const entries = explore.gruppi[group] ?? [];
+                for (const entry of entries) {
+                  if (!entry.id || seen.has(entry.id)) continue;
+                  seen.add(entry.id);
+                  if (targets.length >= MAX_EVALUATE_CATALOGS) {
+                    troncato = true;
+                    break;
+                  }
+                  targets.push({ id: entry.id, nome: entry.nome || entry.id });
+                }
+                if (troncato) break;
+              }
+            }
+          }
+
+          if (targets.length === 0) {
+            return {
+              ...(explore ? { profiloId: explore.profiloId } : {}),
+              campione,
+              totale: 0,
+              ok: 0,
+              errori: 0,
+              troncato: false,
+              tentativi: 0,
+              cataloghi: [],
+            };
+          }
+
+          const limitedTargets = targets.slice(0, MAX_EVALUATE_CATALOGS);
+          if (targets.length > MAX_EVALUATE_CATALOGS) troncato = true;
+
+          const outcomes = await mapWithConcurrency(
+            limitedTargets,
+            PREVIEW_BATCH_CONCURRENCY,
+            async (target) => {
+              const preview = await executeCatalogIdPreview(yaca, instanceId, {
+                id: target.id,
+                profileId,
+                index,
+              });
+              const nome = preview.nome ?? target.nome ?? target.id;
+              if (!preview.ok) {
+                return {
+                  ok: false,
+                  tentativi: preview.tentativi,
+                  entry: {
+                    id: target.id,
+                    nome,
+                    votoMedio: null,
+                    quotaSotto7: null,
+                    quotaAnime: null,
+                    esempi: [],
+                    errore: preview.code
+                      ? `${preview.code}: ${preview.message ?? "Errore anteprima"}`
+                      : preview.message ?? "Errore anteprima",
+                  },
+                };
+              }
+              const metrics = calcolaMetricheQualitaCatalogo(
+                preview.cards ?? [],
+                campione,
+                liveRowCardIds,
+              );
+              return {
+                ok: true,
+                tentativi: preview.tentativi,
+                entry: {
+                  id: target.id,
+                  nome,
+                  ...(preview.total !== undefined ? { totale: preview.total } : {}),
+                  ...metrics,
+                },
+              };
+            },
+          );
+
+          const ok = outcomes.filter((o) => o.ok).length;
+          const maxTentativi = outcomes.reduce((m, o) => Math.max(m, o.tentativi), 1);
+
+          return {
+            ...(explore ? { profiloId: explore.profiloId } : {}),
+            campione,
+            totale: outcomes.length,
+            ok,
+            errori: outcomes.length - ok,
+            troncato,
+            tentativi: maxTentativi,
+            cataloghi: outcomes.map((o) => o.entry),
           };
         });
       },

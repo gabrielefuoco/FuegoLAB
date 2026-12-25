@@ -1286,6 +1286,20 @@ function normalizeCataloghiList(
     .filter((entry): entry is { id: string; ordine: number } => entry !== null);
 }
 
+/**
+ * Normalizza gli id doppi restituiti da YACA nelle card d'anteprima
+ * (`tmdb:tv:79788` -> `tv:79788`, `tmdb:movie:603` -> `movie:603`)
+ * nella forma canonica `movie:<id>` | `tv:<id>` usata dal resto del plugin.
+ */
+export function normalizzaIdCard(raw: unknown): string {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return "";
+  const match = value.match(/^tmdb:(movie|tv|series):(\d+)$/i);
+  if (!match) return value;
+  const medium = match[1]!.toLowerCase() === "movie" ? "movie" : "tv";
+  return `${medium}:${match[2]}`;
+}
+
 function normalizePreviewPayload(
   payload: unknown,
   options: { catalogId: string; fallbackType: "movie" | "series"; baseUrl: string },
@@ -1320,7 +1334,7 @@ function normalizePreviewPayload(
       const voto =
         typeof c.voto === "number" && Number.isFinite(c.voto) ? c.voto : undefined;
       return {
-        id: asNonEmptyString(c.id) ?? `${options.catalogId}-${cIdx}`,
+        id: normalizzaIdCard(c.id) || `${options.catalogId}-${cIdx}`,
         titolo,
         anno,
         poster: resolvePosterUrl(c.poster, options.baseUrl),
