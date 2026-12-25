@@ -33,6 +33,7 @@ import type {
   FilmRowsDto,
   FilmStateDto,
   FilmStatusDto,
+  FilmStremioAddonsDto,
 } from "./api";
 import {
   formatItalianDateTime,
@@ -688,17 +689,148 @@ export function CompileBannerView({
 export function InstallCard({
   open,
   query,
+  addonQuery,
+  actionPending = null,
+  actionNotice = null,
+  actionError = null,
   onToggle,
   onRetry,
+  onRetryAddons,
+  onInstallYaca,
+  onUpdateYaca,
 }: {
   open: boolean;
   query: ReturnType<typeof useQuery<FilmInstallDto>>;
+  addonQuery?: ReturnType<typeof useQuery<FilmStremioAddonsDto>>;
+  actionPending?: "installa" | "aggiorna" | null;
+  actionNotice?: string | null;
+  actionError?: string | null;
   onToggle: () => void;
   onRetry: () => void;
+  onRetryAddons?: () => void;
+  onInstallYaca?: () => void;
+  onUpdateYaca?: () => void;
 }) {
+  const yacaStatus = addonQuery?.data?.yaca ?? null;
+  const addonData = addonQuery?.data ?? null;
+
   return (
-    <section className="border-t border-subtle pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section
+      data-testid="film-install-card"
+      className="space-y-3 border-t border-subtle pt-4"
+    >
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-meta font-medium text-primary">
+            {t("film.yacaStatusTitle")}
+          </h3>
+          {yacaStatus ? (
+            <Chip
+              size="sm"
+              tone={yacaStatus.installato ? "accent" : "neutral"}
+            >
+              {!yacaStatus.installato
+                ? t("film.yacaStatusNotInstalled")
+                : yacaStatus.aggiornabile
+                  ? t("film.yacaStatusUpdateAvailable")
+                  : t("film.yacaStatusInstalled")}
+            </Chip>
+          ) : null}
+        </div>
+
+        {addonQuery?.isLoading && !addonData ? (
+          <p className="text-micro text-secondary">
+            {t("film.yacaStatusLoading")}
+          </p>
+        ) : null}
+
+        {addonQuery?.isError && !addonData && onRetryAddons ? (
+          <QueryRetryState
+            message={
+              addonQuery.error instanceof Error
+                ? addonQuery.error.message
+                : t("film.yacaStatusError")
+            }
+            onRetry={onRetryAddons}
+          />
+        ) : null}
+
+        {yacaStatus ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-secondary">
+            {yacaStatus.installato && yacaStatus.versioneInstallata ? (
+              <span>
+                {t("film.yacaVersionInstalledLabel")}:{" "}
+                <span className="text-data text-primary tabular-nums">
+                  {yacaStatus.versioneInstallata}
+                </span>
+              </span>
+            ) : null}
+            {yacaStatus.versioneUltima ? (
+              <span>
+                {t("film.yacaVersionLatestLabel")}:{" "}
+                <span className="text-data text-primary tabular-nums">
+                  {yacaStatus.versioneUltima}
+                </span>
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {addonData?.collezioneCorrotta ? (
+          <div
+            role="status"
+            className="flex items-start gap-2 border-l-2 border-accent pl-3 py-0.5 text-micro text-primary"
+          >
+            <AlertTriangle
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent"
+              aria-hidden="true"
+            />
+            <span>{t("film.yacaCollectionCorruptWarning")}</span>
+          </div>
+        ) : null}
+
+        {addonData?.avviso ? (
+          <p className="text-micro text-secondary">{addonData.avviso}</p>
+        ) : null}
+
+        {actionNotice ? (
+          <div
+            role="status"
+            className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
+          >
+            {actionNotice}
+          </div>
+        ) : null}
+
+        {actionError ? <ErrorBanner message={actionError} /> : null}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        {yacaStatus && !yacaStatus.installato && onInstallYaca ? (
+          <Button
+            variant="primary"
+            size="sm"
+            loading={actionPending === "installa"}
+            disabled={actionPending !== null}
+            onClick={onInstallYaca}
+          >
+            {t("film.yacaInstallAction")}
+          </Button>
+        ) : null}
+
+        {yacaStatus && yacaStatus.installato && yacaStatus.aggiornabile && onUpdateYaca ? (
+          <Button
+            variant="primary"
+            size="sm"
+            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            loading={actionPending === "aggiorna"}
+            disabled={actionPending !== null}
+            onClick={onUpdateYaca}
+          >
+            {t("film.yacaUpdateAction")}
+          </Button>
+        ) : null}
+
         <Button
           variant="secondary"
           size="sm"
@@ -710,7 +842,7 @@ export function InstallCard({
       </div>
 
       {open ? (
-        <div className="mt-3 space-y-2 pt-1">
+        <div className="space-y-2 pt-1">
           {query.isLoading && !query.data ? (
             <p className="text-micro text-secondary">
               {t("film.installLoading")}

@@ -3227,3 +3227,129 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     expect(container.textContent).not.toContain("Catalogo sconosciuto");
   });
 });
+
+describe("FilmPanelView — InstallCard stato YACA v6", () => {
+  test("mostra aggiornamento disponibile e aggiorna YACA con esito in Impostazioni", async () => {
+    let aggiornabile = true;
+    let versioneInstallata = "1.4.0";
+    let updateCalls = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          baseUrl: "https://yaca.test",
+          activeProfileId: "p1",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          activeProfileId: "p1",
+          profiles: [{ id: "p1", name: "Generale", tipo: "generale", attivo: true }],
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p1", nome: "Generale", tipo: "generale", attivo: true },
+          semi: { totale: 0, loved: 0, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 0, operazioni: 0, aggiornataIl: null },
+          compilata: null,
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 0,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/istantanee?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          istantanee: [],
+        });
+      }
+      if (url.startsWith("/api/film/stremio/addon?")) {
+        return json({
+          addon: [
+            {
+              id: "org.yaca.addon",
+              nome: "YACA",
+              versione: versioneInstallata,
+              host: "mate.hyena-alphard.ts.net",
+              haConfig: true,
+              abilitato: true,
+              ordine: 0,
+              flags: {},
+            },
+          ],
+          yaca: {
+            installato: true,
+            versioneInstallata,
+            versioneUltima: "1.5.0",
+            aggiornabile,
+          },
+        });
+      }
+      if (
+        url.startsWith("/api/film/stremio/yaca/aggiorna?") &&
+        (init?.method ?? "GET") === "POST"
+      ) {
+        updateCalls += 1;
+        aggiornabile = false;
+        versioneInstallata = "1.5.0";
+        return json({
+          success: true,
+          azione: "aggiornato",
+          id: "org.yaca.addon",
+          nome: "YACA",
+          versionePrecedente: "1.4.0",
+          versione: "1.5.0",
+          snapshot: { id: "snap_1" },
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+    await openSettingsTab(container);
+
+    const card = container.querySelector('[data-testid="film-install-card"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    await waitFor(
+      () => card.textContent?.includes("Aggiornamento disponibile") ?? false,
+    );
+    expect(card.textContent).toContain("1.4.0");
+    expect(card.textContent).toContain("1.5.0");
+
+    const updateBtn = findButton(card, "Aggiorna");
+    expect(updateBtn).toBeDefined();
+    act(() => updateBtn!.click());
+
+    await waitFor(
+      () => card.textContent?.includes("Addon YACA aggiornato (1.4.0 → 1.5.0).") ?? false,
+    );
+    expect(updateCalls).toBe(1);
+    await waitFor(() => card.textContent?.includes("Aggiornato") ?? false);
+  });
+});

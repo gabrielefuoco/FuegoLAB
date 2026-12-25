@@ -25,12 +25,15 @@ import {
   fetchFilmSnapshots,
   fetchFilmState,
   fetchFilmStatus,
+  fetchFilmStremioAddons,
   filmKeys,
   postActivateFilmSnapshot,
   postFilmCompile,
   postFilmDisconnect,
   postFilmExploreOrder,
   postFilmExploreToggle,
+  postFilmInstallYaca,
+  postFilmUpdateYaca,
   putFilmCure,
   type FilmCureDto,
   type FilmExploreDto,
@@ -42,6 +45,7 @@ import {
   type FilmSnapshotsDto,
   type FilmStateDto,
   type FilmStatusDto,
+  type FilmStremioAddonsDto,
 } from "./api";
 import {
   conNome,
@@ -359,6 +363,8 @@ function ConnectedView({
   });
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [yacaActionError, setYacaActionError] = useState<string | null>(null);
+  const [yacaActionNotice, setYacaActionNotice] = useState<string | null>(null);
   const [optimisticExplore, setOptimisticExplore] = useState<FilmExploreDto | null>(
     null,
   );
@@ -418,6 +424,45 @@ function ConnectedView({
     queryFn: () => fetchFilmInstall(instanceId),
     enabled: activeTab === "impostazioni" && installOpen,
     ...volatileQueryOptions,
+  });
+
+  const stremioAddonsQuery = useQuery<FilmStremioAddonsDto>({
+    queryKey: keys.stremioAddons,
+    queryFn: () => fetchFilmStremioAddons(instanceId),
+    enabled: activeTab === "impostazioni",
+    ...volatileQueryOptions,
+  });
+
+  const yacaAddonMutation = useMutation({
+    mutationFn: (action: "installa" | "aggiorna") =>
+      action === "installa"
+        ? postFilmInstallYaca(instanceId)
+        : postFilmUpdateYaca(instanceId),
+    onMutate: () => {
+      setYacaActionError(null);
+      setYacaActionNotice(null);
+    },
+    onSuccess: async (res) => {
+      const versione = res.versione ?? "—";
+      if (res.azione === "installato") {
+        setYacaActionNotice(t("film.yacaInstallSuccess", { versione }));
+      } else if (res.versionePrecedente && res.versione) {
+        setYacaActionNotice(
+          t("film.yacaUpdateSuccess", {
+            da: res.versionePrecedente,
+            a: res.versione,
+          }),
+        );
+      } else {
+        setYacaActionNotice(t("film.yacaUpdateSuccessSingle", { versione }));
+      }
+      await queryClient.invalidateQueries({ queryKey: keys.stremioAddons });
+    },
+    onError: (err) => {
+      setYacaActionError(
+        err instanceof Error ? err.message : t("film.yacaActionError"),
+      );
+    },
   });
 
   const clearCompileTimer = useCallback(() => {
@@ -1112,8 +1157,27 @@ function ConnectedView({
           <InstallCard
             open={installOpen}
             query={installQuery}
+            addonQuery={stremioAddonsQuery}
+            actionPending={
+              yacaAddonMutation.isPending
+                ? (yacaAddonMutation.variables ?? null)
+                : null
+            }
+            actionNotice={yacaActionNotice}
+            actionError={yacaActionError}
             onToggle={() => setInstallOpen((prev) => !prev)}
             onRetry={() => void installQuery.refetch({ cancelRefetch: false })}
+            onRetryAddons={() =>
+              void stremioAddonsQuery.refetch({ cancelRefetch: false })
+            }
+            onInstallYaca={() => {
+              if (yacaAddonMutation.isPending) return;
+              yacaAddonMutation.mutate("installa");
+            }}
+            onUpdateYaca={() => {
+              if (yacaAddonMutation.isPending) return;
+              yacaAddonMutation.mutate("aggiorna");
+            }}
           />
 
           {isOwner ? (

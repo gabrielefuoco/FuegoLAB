@@ -585,6 +585,54 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
   });
 
+  // GET /api/film/stremio/addon?instance= — lettura sanificata addon + stato versione YACA (§4.17)
+  api.get("/film/stremio/addon", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    try {
+      const addons = await yaca.getStremioAddonsForInstance(instanceId);
+      return c.json(addons);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile leggere gli addon Stremio su YACA.",
+      );
+    }
+  });
+
+  // POST /api/film/stremio/yaca/installa?instance= — installa YACA nell'account Stremio (§4.17)
+  api.post("/film/stremio/yaca/installa", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    try {
+      const result = await yaca.installYacaAddonForInstance(instanceId);
+      return c.json(result);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile installare l'addon YACA in Stremio.",
+      );
+    }
+  });
+
+  // POST /api/film/stremio/yaca/aggiorna?instance= — aggiorna YACA nell'account Stremio (§4.17)
+  api.post("/film/stremio/yaca/aggiorna", async (c) => {
+    const user = c.get("user");
+    const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    try {
+      const result = await yaca.updateYacaAddonForInstance(instanceId);
+      return c.json(result);
+    } catch (err) {
+      return respondYacaError(
+        c,
+        err,
+        "Impossibile aggiornare l'addon YACA in Stremio.",
+      );
+    }
+  });
+
   // --- Rotte proxy Home scrivibile e istantanee (ticket 09) ---
   // Nessuna logica di merge lato server: la composizione delle operazioni vive in shared/cureEditing.ts.
 
