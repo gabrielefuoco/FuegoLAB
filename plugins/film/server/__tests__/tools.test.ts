@@ -196,6 +196,7 @@ const EXPECTED_TOOLS = [
   ...READ_TOOLS,
   ...WRITE_TOOLS,
   ...PROFILE_TOOLS,
+  "visti_non_votati",
   "proponi_voti",
   ...CATALOG_LIBRARY_TOOLS,
   "addon_stremio",

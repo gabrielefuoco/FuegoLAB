@@ -148,7 +148,7 @@ describe("stato: documenti e voti", () => {
         totale: 0,
         troncato: false,
       });
-      expect(data.voti).toEqual({ vistiSenzaVoto: 0, esempi: [] });
+      expect(data.voti).toEqual({ vistiSenzaVoto: 0, saltati: 0, esempi: [] });
     } finally {
       sqlite.close();
     }
@@ -323,6 +323,7 @@ describe("stato: documenti e voti", () => {
       const { data } = await h.run("stato");
       expect(data.voti).toEqual({
         vistiSenzaVoto: 6,
+        saltati: 0,
         esempi: [
           "Film Più Recente",
           "Serie Recente",
