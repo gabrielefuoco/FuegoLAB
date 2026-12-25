@@ -312,7 +312,10 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
         return jsonResponse({ versione: 3, operazioni: putBody.operazioni });
       }
       if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
-        return jsonResponse({ id: "ist_off", durataMs: 200, righe: baseLiveRows() });
+        const afterRows = baseLiveRows().map((r) =>
+          r.rowId === "yaca_abc1234567_movie" ? { ...r, stato: "spenta" } : r,
+        );
+        return jsonResponse({ id: "ist_off", durataMs: 200, righe: afterRows });
       }
       return jsonResponse({}, 404);
     });

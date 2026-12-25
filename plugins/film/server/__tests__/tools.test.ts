@@ -934,7 +934,8 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     });
 
     const res = await h.run("compila");
-    expect(h.calls[0]).toMatchObject({
+    const compileCalls = h.calls.filter((c) => c.path === "/api/agent/v1/compile");
+    expect(compileCalls[0]).toMatchObject({
       method: "POST",
       path: "/api/agent/v1/compile",
       auth: "Bearer tok-segreto-lettore",
@@ -945,7 +946,8 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
     expect(res.data.totaleRighe).toBe(1);
 
     await h.run("compila", { profileId: "p_ani" });
-    expect(h.calls[1]?.body).toEqual({ profileId: "p_ani" });
+    const compileCallsAfter = h.calls.filter((c) => c.path === "/api/agent/v1/compile");
+    expect(compileCallsAfter[1]?.body).toEqual({ profileId: "p_ani" });
   });
 
   test("istantanee chiama GET /api/agent/v1/istantanee e preserva sommario e flag viva", async () => {
