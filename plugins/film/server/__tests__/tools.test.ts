@@ -160,6 +160,9 @@ const WRITE_TOOLS = [
   "torna_istantanea",
   "segna_gusto",
   "togli_gusto",
+  "ignora_seme",
+  "togli_ignora_seme",
+  "override_medium_seme",
 ] as const;
 
 const PROFILE_TOOLS = [
@@ -2100,6 +2103,10 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
           tmdbId: 438631,
         },
       ],
+      risoluzioniSospette: {
+        totale: 0,
+        esempi: [],
+      },
     });
 
     const full = await h.run("libreria");

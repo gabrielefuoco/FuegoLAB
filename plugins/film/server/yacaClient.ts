@@ -139,6 +139,13 @@ export interface YacaStateCompileInfo {
   errore?: { code?: string; message?: string };
 }
 
+export interface YacaIgnorato {
+  chiave: string;
+  titolo: string | null;
+  motivo: string | null;
+  il: string | null;
+}
+
 export interface YacaStateResult {
   versioni: YacaVersioni;
   profilo: {
@@ -154,6 +161,7 @@ export interface YacaStateResult {
     watched: number;
     libreria: number;
   };
+  ignorati?: YacaIgnorato[];
   righe: YacaStateRowSummary[];
   cura: {
     versione: number;
@@ -524,6 +532,24 @@ export function normalizeYacaSeed(raw: unknown): YacaSeed | null {
     ...(peso !== undefined ? { peso } : {}),
     at: asNonEmptyString(rec.at),
   };
+}
+
+/** Normalizza la lista `ignorati` di `/state` e `/seeds` (`{ chiave, titolo, motivo, il }`). */
+export function normalizeYacaIgnorati(raw: unknown): YacaIgnorato[] {
+  if (!Array.isArray(raw)) return [];
+  const out: YacaIgnorato[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    const chiave = asNonEmptyString(rec.chiave);
+    if (!chiave) continue;
+    out.push({
+      chiave,
+      titolo: asNonEmptyString(rec.titolo),
+      motivo: asNonEmptyString(rec.motivo),
+      il: asNonEmptyString(rec.il),
+    });
+  }
+  return out;
 }
 
 /** Normalizza l'elenco dei semi scartando le voci senza `tmdbId` valido. */
@@ -1491,6 +1517,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         watched: asFiniteNumber(semiRec.watched, 0),
         libreria: asFiniteNumber(semiRec.libreria, 0),
       },
+      ...(Array.isArray(rec.ignorati)
+        ? { ignorati: normalizeYacaIgnorati(rec.ignorati) }
+        : {}),
       righe,
       cura: {
         versione: asFiniteNumber(curaRec.versione, 0),
@@ -1927,6 +1956,47 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     };
   };
 
+  /** Marca una chiave canonica come ignorata per il profilo (`POST /api/agent/v1/signals/ignora`). */
+  const ignoraSemeForInstance = async (
+    instanceId: string,
+    params: { chiave: string; motivo?: string; profileId?: string },
+  ): Promise<unknown> => {
+    const body: Record<string, unknown> = { chiave: params.chiave };
+    if (params.motivo) body.motivo = params.motivo;
+    if (params.profileId) body.profileId = params.profileId;
+    return requestForInstance(instanceId, "/api/agent/v1/signals/ignora", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  };
+
+  /** Rimuove l'esclusione di un seme ignorato (`DELETE /api/agent/v1/signals/ignora?chiave=...`). */
+  const togliIgnoraSemeForInstance = async (
+    instanceId: string,
+    params: { chiave: string; profileId?: string },
+  ): Promise<unknown> => {
+    const search = new URLSearchParams({ chiave: params.chiave });
+    if (params.profileId) search.set("profileId", params.profileId);
+    return requestForInstance(
+      instanceId,
+      `/api/agent/v1/signals/ignora?${search.toString()}`,
+      { method: "DELETE" },
+    );
+  };
+
+  /**
+   * Applica un override di medium per un seme (`POST /api/agent/v1/signals/override`).
+   * Supporta entrambe le forme del contratto YACA: `{ da, a }` oppure `{ chiave, medium }`.
+   */
+  const overrideMediumSemeForInstance = async (
+    instanceId: string,
+    body: Record<string, unknown>,
+  ): Promise<unknown> =>
+    requestForInstance(instanceId, "/api/agent/v1/signals/override", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+
   return {
     baseUrl,
     readToken,
@@ -1958,6 +2028,9 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     compileForInstance,
     getSnapshotsForInstance,
     activateSnapshotForInstance,
+    ignoraSemeForInstance,
+    togliIgnoraSemeForInstance,
+    overrideMediumSemeForInstance,
   };
 }
 
