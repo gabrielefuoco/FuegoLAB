@@ -448,56 +448,6 @@ export function conOrdine(
 }
 
 /**
- * Unisce le liste di semi di due righe preservando l'ordine e rimuovendo i duplicati
- * sull'identità canonica (`movie:1420` e `tv:1420` restano distinti).
- */
-export function unisciSemiAnteprima<
-  T extends { tmdbId: number; medium?: SemeMedium | null },
->(semiPrima: readonly T[], semiSeconda: readonly T[]): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const seed of [...semiPrima, ...semiSeconda]) {
-    const key = identitaSeme(seed);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(seed);
-  }
-  return out;
-}
-
-function stessoSemeAnteprima(
-  a: { tmdbId: number; medium?: SemeMedium | null },
-  b: { tmdbId: number; medium?: SemeMedium | null },
-): boolean {
-  if (a.medium && b.medium) {
-    return a.medium === b.medium && a.tmdbId === b.tmdbId;
-  }
-  return a.tmdbId === b.tmdbId;
-}
-
-/**
- * Calcola l'elenco risultante dei semi di una riga dopo un delta `aggiungi`/`togli`
- * preservando l'ordine dei semi rimasti e accodando quelli aggiunti senza duplicati.
- */
-export function anteprimaSemiRiga<
-  T extends { tmdbId: number; medium?: SemeMedium | null },
->(
-  semiAttuali: readonly T[],
-  aggiungi: readonly T[],
-  togli: readonly T[],
-): T[] {
-  const rimasti = semiAttuali.filter(
-    (seed) => !togli.some((rem) => stessoSemeAnteprima(seed, rem)),
-  );
-  const out = [...rimasti];
-  for (const add of aggiungi) {
-    if (out.some((existing) => stessoSemeAnteprima(existing, add))) continue;
-    out.push(add);
-  }
-  return out;
-}
-
-/**
  * Aggiunge o aggiorna `riga.unisci` per fondere due righe diverse nella prima con il nuovo
  * nome (validato con trim e limite di 32 caratteri), preservando le altre operazioni.
  */

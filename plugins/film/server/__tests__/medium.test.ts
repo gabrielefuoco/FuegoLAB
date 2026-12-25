@@ -7,16 +7,13 @@ import Value from "typebox/value";
 import * as coreSchema from "@core/db/schema";
 import type { ToolContext } from "@core/registry/types";
 import {
-  FILM_PROPOSAL_ACTION_TYPE,
   createFilmDetailService,
   createTools,
   createYacaClient,
 } from "../index";
 import { MediumAmbiguoError, resolveTitleMedium } from "../detail";
 import {
-  FilmProposalPayloadSchema,
   FilmVotesPayloadSchema,
-  type FilmProposalPayload,
   type FilmVotesPayload,
 } from "../hitlHandlers";
 import { YACA_SYSTEM_PROMPT } from "../prompt";
@@ -312,85 +309,6 @@ describe("ticket 05 — resolveTitleMedium, regola unica del medium esplicito", 
 });
 
 describe("ticket 05 — i tool rifiutano l'ambiguo e usano il medium esplicito", () => {
-  test("proponi_modifica (crea) con seme nudo 1420 rifiuta con messaggio leggibile e nessuna card", async () => {
-    const env = createEnv();
-    try {
-      const res = await env.run("proponi_modifica", {
-        tipo: "crea",
-        nome: "Serie TV",
-        semi: [1420],
-      });
-      expect(res.data.status).toBe("error");
-      expect(res.data.code).toBe("medium_ambiguo");
-      expect(String(res.data.message)).toMatch(/1420/);
-      expect(String(res.data.message)).toMatch(/ambiguo tra film e serie/);
-      expect(String(res.data.message)).toMatch(/serve il medium/);
-      expect(env.emitted).toHaveLength(0);
-    } finally {
-      env.sqlite.close();
-    }
-  });
-
-  test("proponi_modifica (crea) con semi [{ tmdbId, medium }] costruisce la card col titolo giusto", async () => {
-    const env = createEnv();
-    try {
-      const res = await env.run("proponi_modifica", {
-        tipo: "crea",
-        nome: "Serie TV",
-        semi: [{ tmdbId: 1420, medium: "series" }],
-      });
-      expect(res.data.status).toBe("pending_user_confirmation");
-      expect(env.emitted).toHaveLength(1);
-      expect(env.emitted[0]!.actionType).toBe(FILM_PROPOSAL_ACTION_TYPE);
-      const payload = env.emitted[0]!.payload as FilmProposalPayload;
-      expect(Value.Check(FilmProposalPayloadSchema, payload)).toBe(true);
-      expect(payload.semi).toEqual([
-        {
-          tmdbId: 1420,
-          medium: "series",
-          titolo: "New Girl",
-          anno: "2011-2018",
-          poster: "https://img.test/new-girl.jpg",
-        },
-      ]);
-    } finally {
-      env.sqlite.close();
-    }
-  });
-
-  test("proponi_modifica su riga viva usa il medium della riga (serie) e non il film omonimo", async () => {
-    const env = createEnv({
-      righe: [
-        {
-          rowId: "r_serie1",
-          nome: "Sitcom",
-          ordine: 1,
-          origine: "agente",
-          stato: "accesa",
-          medium: "series",
-          semi: [1420],
-          titoli: [],
-        },
-      ],
-    });
-    try {
-      const res = await env.run("proponi_modifica", {
-        tipo: "rinomina",
-        rowId: "r_serie1",
-        nome: "Sitcom cult",
-      });
-      expect(res.data.status).toBe("pending_user_confirmation");
-      const payload = env.emitted[0]!.payload as FilmProposalPayload;
-      expect(payload.semi[0]).toMatchObject({
-        tmdbId: 1420,
-        medium: "series",
-        titolo: "New Girl",
-      });
-    } finally {
-      env.sqlite.close();
-    }
-  });
-
   test("proponi_voti: 324502 senza riscontro viene rifiutato, 1420 risolve la serie", async () => {
     const withAmbiguous = createEnv({
       seeds: [
@@ -522,7 +440,7 @@ describe("ticket 05 — i tool rifiutano l'ambiguo e usano il medium esplicito",
 });
 
 describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", () => {
-  test("payload vecchi di film.voti e film.proposta senza medium restano validi", () => {
+  test("payload vecchi di film.voti senza medium restano validi", () => {
     const oldVotes: FilmVotesPayload = {
       title: "Vota 1 titolo visto",
       items: [
@@ -536,14 +454,6 @@ describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", 
       ],
     };
     expect(Value.Check(FilmVotesPayloadSchema, oldVotes)).toBe(true);
-
-    const oldProposal: FilmProposalPayload = {
-      title: 'Nuova riga "Classici"',
-      tipo: "crea",
-      nome: "Classici",
-      semi: [{ tmdbId: 603, titolo: "Matrix", anno: "1999", poster: null }],
-    };
-    expect(Value.Check(FilmProposalPayloadSchema, oldProposal)).toBe(true);
   });
 
   test("il prompt impone il medium esplicito e vieta di insistere dopo medium_ambiguo", () => {
@@ -575,15 +485,6 @@ describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", 
           operazioni: [{ op: "riga.aggiungi", nome: "Rotta", semi: ["TV:1420"] }],
         }),
       ).toBe(false);
-
-      const proponiModifica = env.byName.get("proponi_modifica")!;
-      expect(
-        Value.Check(proponiModifica.parameters, {
-          tipo: "crea",
-          nome: "Sitcom",
-          semi: ["tv:1420", { tmdbId: 603, medium: "movie" }, 1399],
-        }),
-      ).toBe(true);
 
       const segnaGusto = env.byName.get("segna_gusto")!;
       expect(

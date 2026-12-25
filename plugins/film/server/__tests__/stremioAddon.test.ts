@@ -431,4 +431,117 @@ describe("Addon Stremio v6 (§4.17) — tool addon_stremio e aggiorna_yaca", () 
     expect(YACA_SYSTEM_PROMPT).toContain("addon_stremio");
     expect(YACA_SYSTEM_PROMPT).toContain("aggiorna_yaca");
   });
+
+  test("gestisci_addon_stremio e ripristina_addon_stremio eseguono azioni dirette con dryRun e senza esporre URL", async () => {
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/stremio/addon") {
+        return jsonResponse({
+          addon: [
+            {
+              id: "com.test.alpha",
+              nome: "Alpha",
+              versione: "1.0.0",
+              abilitato: true,
+              ordine: 0,
+              host: "alpha.example.com",
+            },
+            {
+              id: "com.test.beta",
+              nome: "Beta",
+              versione: "2.0.0",
+              abilitato: true,
+              ordine: 1,
+              host: "beta.example.com",
+            },
+          ],
+          yaca: { installato: true, versioneInstallata: "1.0.0", versioneUltima: "1.0.0", aggiornabile: false },
+        });
+      }
+      if (call.method === "PATCH" && call.path === "/api/agent/v1/stremio/addon/com.test.alpha") {
+        return jsonResponse({
+          addon: { id: "com.test.alpha", nome: "Alpha", abilitato: false, ordine: 0 },
+          snapshot: { id: "snap-a1", causa: "disabilita" },
+        });
+      }
+      if (call.method === "DELETE" && call.path === "/api/agent/v1/stremio/addon/com.test.beta") {
+        return jsonResponse({
+          rimosso: "com.test.beta",
+          totalePrima: 2,
+          totaleDopo: 1,
+          snapshot: { id: "snap-d1", causa: "rimuovi" },
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/stremio/addon/installa") {
+        const body = call.body as { dryRun?: boolean; url?: string };
+        return jsonResponse(
+          body.dryRun
+            ? {
+                anteprima: {
+                  id: "com.test.ext",
+                  nome: "Ext",
+                  versione: "1.2.3",
+                  host: "ext.example.com",
+                  giaInstallato: false,
+                  azione: "installa",
+                },
+              }
+            : {
+                id: "com.test.ext",
+                nome: "Ext",
+                versione: "1.2.3",
+                host: "ext.example.com",
+                azione: "installa",
+                snapshot: { id: "snap-i1", causa: "installa" },
+              },
+        );
+      }
+      if (
+        call.method === "POST" &&
+        call.path === "/api/agent/v1/stremio/addon/snapshot/snap-i1/ripristina"
+      ) {
+        return jsonResponse({ ripristinato: "snap-i1", totale: 2, addon: [] });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const dryDisable = await h.run("gestisci_addon_stremio", {
+      azione: "disabilita",
+      id: "com.test.alpha",
+      dryRun: true,
+    });
+    expect(dryDisable.data.status).toBe("preview");
+    expect(h.calls.some((c) => c.method === "PATCH")).toBe(false);
+
+    const disabled = await h.run("gestisci_addon_stremio", {
+      azione: "disabilita",
+      id: "com.test.alpha",
+    });
+    expect(disabled.data.status).toBe("ok");
+    expect(disabled.data.abilitato).toBe(false);
+    expect(h.calls.some((c) => c.method === "PATCH")).toBe(true);
+
+    const removed = await h.run("gestisci_addon_stremio", {
+      azione: "rimuovi",
+      id: "com.test.beta",
+      force: true,
+    });
+    expect(removed.data.status).toBe("ok");
+    expect(removed.data.rimosso).toBe("com.test.beta");
+    const delCall = h.calls.find((c) => c.method === "DELETE");
+    expect(delCall?.body).toEqual({ force: true });
+
+    const secretUrl = "https://ext.example.com/SECRET_TOK/manifest.json";
+    const installed = await h.run("gestisci_addon_stremio", {
+      azione: "installa",
+      url: secretUrl,
+    });
+    expect(installed.data.status).toBe("ok");
+    expect(installed.text).not.toContain("SECRET_TOK");
+
+    const restored = await h.run("ripristina_addon_stremio", {
+      snapshotId: "snap-i1",
+    });
+    expect(restored.data.status).toBe("ok");
+    expect(restored.data.ripristinato).toBe("snap-i1");
+  });
 });

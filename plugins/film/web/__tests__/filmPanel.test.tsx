@@ -139,7 +139,7 @@ describe("manifest film (YACA)", () => {
     expect(filmManifest.agents[0]?.name).toBe("YACA");
     expect(filmManifest.agents[0]?.workspace).toBe(true);
     expect(Boolean(filmManifest.capabilities.ui)).toBe(true);
-    expect(Boolean(filmManifest.hitlRenderers?.["film.elimina_profilo"])).toBe(true);
+    expect(Object.keys(filmManifest.hitlRenderers ?? {})).toEqual(["film.voti"]);
     expect(validatePlugin(filmManifest)).toEqual([]);
   });
 });
@@ -2382,72 +2382,6 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
     act(() => findButton(dialog, "Elimina profilo")!.click());
     await waitFor(() => dialog.textContent?.includes("ultimo profilo") ?? false);
     expect(dialog.textContent).toContain("ultimo profilo");
-  });
-
-  test("renderer HITL film.elimina_profilo mostra header danger, perdite e ricevute", () => {
-    const renderer = filmHitlRenderers["film.elimina_profilo"]!;
-    const payload = {
-      profileId: "p_ani",
-      name: "Anime",
-      tipo: "anime" as const,
-      emoji: "🎌",
-      attivo: true,
-      losses: [
-        "Cronologia di visione di questo profilo",
-        "Cura del profilo",
-        "Istantanee compilate della home",
-      ],
-    };
-    expect(renderer.getHeader(payload)).toEqual({
-      label: "Elimina profilo",
-      tone: "danger",
-    });
-
-    const CardBody = renderer.CardBody;
-    const ReceiptRow = renderer.ReceiptRow;
-    const baseAction = {
-      id: "act-1",
-      appId: "film",
-      chatId: "chat-1",
-      turnId: "turn-1",
-      actionType: "film.elimina_profilo",
-      status: "pending" as const,
-      payload,
-      result: null,
-      createdAt: "2026-12-23T20:00:00.000Z",
-      resolvedAt: null,
-    };
-
-    const bodyEl = monta(
-      <CardBody
-        action={baseAction}
-        draft={payload}
-        onDraftChange={() => {}}
-        disabled={false}
-      />,
-    );
-    expect(bodyEl.textContent).toContain("Anime");
-    expect(bodyEl.textContent).toContain("Cronologia di visione di questo profilo");
-    expect(bodyEl.textContent).toContain("Cura del profilo");
-    expect(bodyEl.textContent).toContain("Istantanee compilate della home");
-
-    act(() => radice?.unmount());
-    radice = null;
-    document.body.innerHTML = "";
-
-    const confirmedEl = monta(
-      <ReceiptRow action={{ ...baseAction, status: "confirmed" }} />,
-    );
-    expect(confirmedEl.textContent).toContain("Profilo eliminato: Anime");
-
-    act(() => radice?.unmount());
-    radice = null;
-    document.body.innerHTML = "";
-
-    const rejectedEl = monta(
-      <ReceiptRow action={{ ...baseAction, status: "rejected" }} />,
-    );
-    expect(rejectedEl.textContent).toContain("Profilo mantenuto: Anime");
   });
 });
 

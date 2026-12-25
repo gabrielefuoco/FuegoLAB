@@ -10,11 +10,8 @@ import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Hono } from "hono";
 import type { AppEnv } from "@core/auth/types";
 import * as coreSchema from "@core/db/schema";
-import { hitlNatureOf } from "@core/hitl/nature";
-import { confirmAction } from "@core/hitl/service";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
-  FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
   createTools,
@@ -409,21 +406,11 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
         });
       }) as typeof fetch;
 
-      const appDef = createFilmBackendApp({
-        db,
-        getSecret: () => "tok-segreto-test",
-        yaca: { baseUrl: "https://yaca.test", fetchImpl },
-      });
       const yaca = createYacaClient({
         baseUrl: "https://yaca.test",
         fetchImpl,
         getSecret: () => "tok-segreto-test",
       });
-
-      const getApp = (appId: string) => (appId === "film" ? appDef : undefined);
-      expect(
-        hitlNatureOf(getApp, "film", FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE),
-      ).toBe("confirm");
 
       const tools = createTools(makeCtx(), { yaca, database: db });
       const addonTool = tools.find((t) => t.name === "addon_profilo_stremio")!;
@@ -436,13 +423,13 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
           dryRun: true,
         }),
       );
-      expect(dryRunRes.status).toBe("ok");
+      expect(dryRunRes.status).toBe("preview");
       expect(dryRunRes.dryRun).toBe(true);
       expect(JSON.stringify(dryRunRes)).not.toContain("SUPER_SECRET_XYZ");
       expect(calls).toHaveLength(1);
       expect(calls[0]?.method).toBe("PUT");
 
-      const proposeRes = parseToolJson(
+      const directRes = parseToolJson(
         await execTool(addonTool, "c2", {
           stremioProfiloId: "sub_kids",
           azione: "installa",
@@ -450,33 +437,9 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
           motivo: "Aggiungo addon per i bambini",
         }),
       );
-      expect(proposeRes.status).toBe("pending_user_confirmation");
-      expect(JSON.stringify(proposeRes)).not.toContain("SUPER_SECRET_XYZ");
-      // Nessuna nuova chiamata HTTP finché l'utente non conferma.
-      expect(calls).toHaveLength(1);
-
-      const actionId = String(proposeRes.createdActionId);
-      // Verifica che il payload persistito in SQLite NON contenga mai l'URL o token grezzi.
-      const savedRow = sqlite
-        .query("SELECT payload_json FROM pending_actions WHERE id = ?")
-        .get(actionId) as { payload_json: string } | null;
-      expect(savedRow).not.toBeNull();
-      expect(savedRow!.payload_json).not.toContain("SUPER_SECRET_XYZ");
-      expect(savedRow!.payload_json).not.toContain('"url"');
-      const savedPayload = JSON.parse(savedRow!.payload_json) as Record<string, unknown>;
-      expect(typeof savedPayload.richiestaId).toBe("string");
-      expect(savedPayload.host).toBe("addon.example.com");
-
-      const confirmed = await confirmAction(
-        {
-          userId: "user-1",
-          actionId,
-          editedPayload: savedPayload,
-        },
-        { database: db as never, getApp },
-      );
-      expect(confirmed.status).toBe("confirmed");
-      expect(JSON.stringify(confirmed.result)).not.toContain("SUPER_SECRET_XYZ");
+      expect(directRes.status).toBe("ok");
+      expect(JSON.stringify(directRes)).not.toContain("SUPER_SECRET_XYZ");
+      expect(directRes.host).toBe("addon.example.com");
       expect(calls).toHaveLength(2);
       expect(calls[1]?.path).toBe("/api/agent/v1/stremio/profili/sub_kids/addon");
       expect((calls[1]?.body as Record<string, unknown>)?.url).toBe(SECRET_URL);

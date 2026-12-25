@@ -23,53 +23,17 @@ import {
   CURA_MAX_OPS,
   CureEditError,
   SEME_CHIAVE_PATTERN,
-  anteprimaSemiRiga,
   applicaDeltaCura,
   chiaveSeme,
   parseChiaveSeme,
-  unisciSemiAnteprima,
   type CuraDeltaInput,
   type CuraOperazione,
   type SemeCura,
 } from "../shared/cureEditing";
 import {
-  AGENT_ROW_ID_REGEX,
-  FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
-  FILM_DELETE_PROFILE_ACTION_TYPE,
-  FILM_EMPTY_CURE_ACTION_TYPE,
-  FILM_PROPOSAL_ACTION_TYPE,
-  FILM_PROPOSAL_MAX_SEEDS,
-  FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
-  FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
-  FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
-  FILM_STREMIO_ADDON_ACTION_TYPE,
-  FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
   FILM_VOTES_ACTION_TYPE,
   FILM_VOTES_MAX_ITEMS,
-  PROFILE_DELETE_LOSSES,
-  STREMIO_REPAIR_PREVIEW_MAX_ITEMS,
-  createFilmHitlHandlers,
-  filmChangeProfileTypeDedupeKey,
-  filmDeleteProfileDedupeKey,
-  filmEmptyCureDedupeKey,
-  filmProposalDedupeKey,
-  filmRemoveStremioItemDedupeKey,
-  filmRepairStremioLibraryDedupeKey,
-  filmRestoreStremioLibraryDedupeKey,
-  filmStremioAddonDedupeKey,
-  filmStremioProfileAddonDedupeKey,
   filmVotesDedupeKey,
-  type FilmChangeProfileTypePayload,
-  type FilmDeleteProfilePayload,
-  type FilmEmptyCurePayload,
-  type FilmProposalPayload,
-  type FilmProposalSeed,
-  type FilmProposalType,
-  type FilmRemoveStremioItemPayload,
-  type FilmRepairStremioLibraryPayload,
-  type FilmRestoreStremioLibraryPayload,
-  type FilmStremioAddonPayload,
-  type FilmStremioProfileAddonPayload,
   type FilmVoteItem,
   type FilmVotesPayload,
 } from "./hitlHandlers";
@@ -80,7 +44,6 @@ import {
   sanitizeAddonListResponse,
   sanitizeAddonMessage,
   sanitizeSnapshotItem,
-  storePendingAddonInstallUrl,
   violaShrinkGuard,
 } from "./stremioAddon";
 import {
@@ -95,13 +58,6 @@ import {
   verifyRequestedOrder,
 } from "./cureValidation";
 import { translateYacaCureError } from "./errorTranslation";
-import {
-  createFilmTopicInvalidator,
-  filmCureTopics,
-  filmInvalidationDatabases,
-  filmProfileRenameTopics,
-  type FilmTopicInvalidator,
-} from "./invalidation";
 import {
   YACA_EXPLORE_GROUP_ORDER,
   YACA_PROFILE_EMOJI_MAX,
@@ -162,15 +118,14 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   profili: "Leggo i profili dell'account...",
   crea_profilo: "Creo il profilo...",
   rinomina_profilo: "Rinomino il profilo...",
-  cambia_tipo_profilo: "Preparo conferma cambio tipo profilo...",
+  cambia_tipo_profilo: "Cambio il tipo del profilo e ricompilo...",
   attiva_profilo: "Cambio il profilo attivo...",
-  elimina_profilo: "Preparo conferma eliminazione profilo...",
+  elimina_profilo: "Elimino il profilo...",
   profili_stremio: "Leggo i sotto-profili Stremio...",
   addon_profilo_stremio: "Gestisco gli addon del sotto-profilo...",
   collega_profilo_stremio: "Collego il profilo a Stremio...",
   duplica_profilo: "Duplico il profilo...",
   proponi_voti: "Preparo la card dei voti...",
-  proponi_modifica: "Preparo la proposta di modifica...",
   cataloghi: "Leggo i cataloghi del profilo...",
   attiva_catalogo: "Aggiorno il catalogo e compilo...",
   ordina_cataloghi: "Riordino i cataloghi e compilo...",
@@ -186,13 +141,13 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   aggiorna_yaca: "Aggiorno l'addon YACA in Stremio...",
   libreria_stremio: "Leggo la libreria Stremio...",
   correggi_item_stremio: "Correggo l'item su Stremio...",
-  rimuovi_item_stremio: "Preparo conferma rimozione da Stremio...",
-  ripara_libreria_stremio: "Analizzo la libreria Stremio...",
+  rimuovi_item_stremio: "Rimuovo l'item da Stremio...",
+  ripara_libreria_stremio: "Riparo la libreria Stremio...",
   snapshot_libreria_stremio: "Gestisco snapshot della libreria Stremio...",
-  ripristina_libreria_stremio: "Preparo conferma ripristino libreria Stremio...",
-  gestisci_addon_stremio: "Preparo conferma gestione addon Stremio...",
+  ripristina_libreria_stremio: "Ripristino la libreria Stremio...",
+  gestisci_addon_stremio: "Gestisco gli addon di Stremio...",
   snapshot_addon_stremio: "Gestisco snapshot addon Stremio...",
-  ripristina_addon_stremio: "Preparo conferma ripristino snapshot addon...",
+  ripristina_addon_stremio: "Ripristino snapshot addon Stremio...",
 };
 
 const DEFAULT_SEEDS_LIMIT = 50;
@@ -217,6 +172,7 @@ const MAX_LIBRARY_ITEMS = 60;
 const MAX_SUSPICIOUS_LIBRARY_EXAMPLES = 5;
 const MAX_IGNORATI = 20;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
+const STREMIO_REPAIR_PREVIEW_MAX_ITEMS = 25;
 const MAX_ANALYSIS_PAIRS = 15;
 const MAX_ANALYSIS_EXAMPLES = 3;
 const MAX_ANALYSIS_SHARED_SEEDS = 5;
@@ -542,24 +498,6 @@ const SeedListSchema = Type.Array(SemeCuraSchema, {
   description: `Lista non vuota di semi unici (max ${MAX_SEEDS_PER_ROW} semi per riga): ogni seme è un tmdbId oppure una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (consigliata: dichiara il medium).`,
 });
 
-/**
- * Riferimento a un titolo nei parametri dei tool: `tmdbId` nudo (retrocompatibile), chiave
- * tipizzata `"tv:1420"` oppure `{ tmdbId, medium }`. Il medium esplicito evita la verifica
- * incrociata tra film e serie (un tmdbId può esistere su entrambi i cataloghi con titoli
- * diversi, es. 1420).
- */
-const SeedRefSchema = Type.Union([
-  SeedIdSchema,
-  SemeChiaveSchema,
-  Type.Object(
-    {
-      tmdbId: SeedIdSchema,
-      medium: Type.Optional(FilmMediumSchema),
-    },
-    { additionalProperties: false },
-  ),
-]);
-
 const CureOperationSchema = Type.Union(
   [
     Type.Object(
@@ -735,7 +673,7 @@ const CureOperationSchema = Type.Union(
       {
         additionalProperties: false,
         description:
-          "Riporta tutto all'automatico. Deve essere l'unica operazione della richiesta: `scrivi_cura` non la scrive subito, apre una card di conferma (`film.svuota_cura`) da aspettare con `hitl_wait`.",
+          "Riporta tutto all'automatico. Deve essere l'unica operazione della richiesta: `scrivi_cura` la applica direttamente e ricompila la home.",
       },
     ),
   ],
@@ -1044,7 +982,7 @@ const DeleteProfileParamsSchema = Type.Object({
     minLength: 1,
     maxLength: 128,
     description:
-      "Id del profilo per cui proporre la card di conferma eliminazione (leggilo con `profili`). NON elimina subito.",
+      "Id del profilo da eliminare (leggilo con `profili`). Azione diretta irreversibile: usalo solo su richiesta esplicita dell'utente. L'ultimo profilo non può essere eliminato.",
   }),
 });
 
@@ -1060,88 +998,6 @@ const ProposeVotesParamsSchema = Type.Object({
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
         "Medium esplicito dei titoli della card: se lo dichiari non serve la verifica incrociata (utile dopo un rifiuto medium_ambiguo).",
-    }),
-  ),
-  profileId: OptionalProfileId,
-});
-
-const ProposeChangeParamsSchema = Type.Object({
-  tipo: Type.Union(
-    [
-      Type.Literal("crea"),
-      Type.Literal("rinomina"),
-      Type.Literal("stato"),
-      Type.Literal("ordina"),
-      Type.Literal("separa"),
-      Type.Literal("unisci"),
-      Type.Literal("semi"),
-    ],
-    {
-      description:
-        "Tipo di proposta spontanea: crea (nuova riga), rinomina, stato (accendi/spegni), ordina (sposta posizione), separa (estrae un sottoinsieme di semi da una riga, anche del motore, in una nuova riga dell'agente), unisci (fonde due righe esistenti nella prima con un nuovo nome) oppure semi (aggiunge/toglie semi su una riga esistente).",
-    },
-  ),
-  rowId: Type.Optional(
-    Type.String({
-      minLength: 1,
-      maxLength: 256,
-      description:
-        "Id della riga viva da modificare (obbligatorio per rinomina, stato, ordina, separa e semi; opzionale nel formato r_<id> per crea; non usato da unisci che usa `righe`).",
-    }),
-  ),
-  righe: Type.Optional(
-    Type.Array(Type.String({ minLength: 1, maxLength: 256 }), {
-      minItems: 2,
-      maxItems: 2,
-      description:
-        "Obbligatorio per tipo='unisci': esattamente due rowId diversi da fondere nella prima riga.",
-    }),
-  ),
-  nome: Type.Optional(
-    Type.String({
-      minLength: 1,
-      maxLength: MAX_ROW_NAME_CHARS,
-      description: `Nome proposto per la riga (obbligatorio per crea, rinomina, separa e unisci; non necessario per semi; max ${MAX_ROW_NAME_CHARS} caratteri).`,
-    }),
-  ),
-  semi: Type.Optional(
-    Type.Array(SeedRefSchema, {
-      minItems: 1,
-      maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Lista di semi unici (obbligatoria per crea e separa, 1-${FILM_PROPOSAL_MAX_SEEDS} semi): ogni elemento è un tmdbId, una chiave tipizzata \`movie:<id>\` | \`tv:<id>\` (es. \`tv:1420\`) oppure { tmdbId, medium } (movie|series). Preferisci la chiave o il medium presi da \`semi\`/\`righe\`: senza medium un id condiviso tra film e serie viene rifiutato. Per separa deve essere un sottoinsieme proprio dei semi della riga (almeno 1 resta nella riga sorgente). Per rinomina/stato/ordina/semi vengono letti dalla riga viva.`,
-    }),
-  ),
-  aggiungi: Type.Optional(
-    Type.Array(SeedRefSchema, {
-      maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Solo per tipo='semi': semi da aggiungere alla riga (chiavi tipizzate \`movie:<id>\` | \`tv:<id>\`, { tmdbId, medium } o tmdbId nudo solo su righe agente). Almeno uno tra \`aggiungi\` e \`togli\` deve essere non vuoto.`,
-    }),
-  ),
-  togli: Type.Optional(
-    Type.Array(SeedRefSchema, {
-      maxItems: FILM_PROPOSAL_MAX_SEEDS,
-      description: `Solo per tipo='semi': semi da togliere dalla riga (chiavi tipizzate \`movie:<id>\` | \`tv:<id>\`, { tmdbId, medium } o tmdbId nudo solo su righe agente). Almeno uno tra \`aggiungi\` e \`togli\` deve essere non vuoto.`,
-    }),
-  ),
-  acceso: Type.Optional(
-    Type.Boolean({
-      description:
-        "Obbligatorio per tipo='stato': true per accendere la riga, false per spegnerla.",
-    }),
-  ),
-  posizione: Type.Optional(
-    Type.Integer({
-      minimum: 1,
-      maximum: MAX_ROWS,
-      description: `Posizione 1-based proposta (obbligatoria per ordina, opzionale per crea, 1-${MAX_ROWS}).`,
-    }),
-  ),
-  motivo: Type.Optional(
-    Type.String({
-      minLength: 1,
-      maxLength: 280,
-      description:
-        "Breve motivazione in italiano mostrata nella card (es. 'Hai amato molti thriller di recente').",
     }),
   ),
   profileId: OptionalProfileId,
@@ -1467,7 +1323,7 @@ const StremioProfileAddonsParamsSchema = Type.Object({
     Type.Boolean({ description: "Anteprima senza scrivere (solo per `installa`)." }),
   ),
   motivo: Type.Optional(
-    Type.String({ description: "Breve spiegazione mostrata nella card di conferma." }),
+    Type.String({ description: "Nota o motivo opzionale dell'operazione." }),
   ),
 });
 
@@ -1606,11 +1462,17 @@ const RemoveStremioItemParamsSchema = Type.Object({
     description:
       "Chiave canonica dell'item da rimuovere dalla libreria Stremio (`movie:<id>` oppure `tv:<id>`).",
   }),
+  dryRun: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true restituisce solo l'anteprima senza rimuovere. Default false: esegue la rimozione diretta.",
+    }),
+  ),
   motivo: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 240,
-      description: "Motivo leggibile della rimozione mostrato nella card di conferma.",
+      description: "Motivo leggibile opzionale della rimozione.",
     }),
   ),
   profileId: OptionalProfileId,
@@ -1620,14 +1482,14 @@ const RepairStremioLibraryParamsSchema = Type.Object({
   dryRun: Type.Optional(
     Type.Boolean({
       description:
-        "Default true: restituisce solo il report di anteprima senza scrivere. Passa false per aprire la card HITL di conferma `film.ripara_libreria_stremio` (nessuna scrittura parte senza conferma dell'utente).",
+        "Default false: ripara subito la libreria Stremio (YACA salva uno snapshot prima della scrittura). Passa true per la sola anteprima senza scrivere.",
     }),
   ),
   motivo: Type.Optional(
     Type.String({
       minLength: 1,
       maxLength: 240,
-      description: "Motivo leggibile mostrato nella card di conferma.",
+      description: "Motivo leggibile opzionale della riparazione.",
     }),
   ),
 });
@@ -1665,7 +1527,7 @@ const RestoreStremioLibraryParamsSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 240,
-      description: "Motivo leggibile mostrato nella card di conferma.",
+      description: "Motivo leggibile opzionale del ripristino.",
     }),
   ),
 });
@@ -1683,7 +1545,7 @@ const ManageStremioAddonParamsSchema = Type.Object({
     ],
     {
       description:
-        "Operazione da proporre: abilita, disabilita, riordina, rimuovi, aggiorna, installa oppure collezione-ripara (ripara una collezione corrotta `addons: null`).",
+        "Operazione diretta sulla collezione addon Stremio: abilita, disabilita, riordina, rimuovi, aggiorna, installa oppure collezione-ripara (ripara una collezione corrotta `addons: null`).",
     },
   ),
   id: Type.Optional(
@@ -1699,7 +1561,7 @@ const ManageStremioAddonParamsSchema = Type.Object({
       minLength: 1,
       maxLength: 2048,
       description:
-        "Solo per `azione: \"installa\"`: URL del manifest da validare con `dryRun` lato YACA. NON viene mai salvata nella card né esposta nelle risposte.",
+        "Solo per `azione: \"installa\"`: URL del manifest inoltrato solo lato server a YACA. NON viene mai esposta nelle risposte.",
     }),
   ),
   ordine: Type.Optional(
@@ -1715,10 +1577,16 @@ const ManageStremioAddonParamsSchema = Type.Object({
         "Solo per `azione: \"rimuovi\"`: true per autorizzare il superamento dello shrink guard (`addon_collezione_sospetta`) quando la rimozione dimezza o azzera la collezione.",
     }),
   ),
+  dryRun: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true restituisce un'anteprima sanificata senza scrivere sulla collezione addon. Default false: esegue subito l'operazione.",
+    }),
+  ),
   motivo: Type.Optional(
     Type.String({
       maxLength: 280,
-      description: "Motivo sintetico mostrato nella card di conferma (senza URL o token).",
+      description: "Motivo sintetico opzionale (senza URL o token).",
     }),
   ),
 });
@@ -1751,7 +1619,7 @@ const RestoreStremioAddonParamsSchema = Type.Object({
   motivo: Type.Optional(
     Type.String({
       maxLength: 280,
-      description: "Motivo sintetico mostrato nella card di conferma.",
+      description: "Motivo sintetico opzionale del ripristino.",
     }),
   ),
 });
@@ -1816,13 +1684,8 @@ function sanitizeStremioRepairChanges(
 export interface FilmToolsDeps {
   yaca: YacaClient;
   detail?: FilmDetailService;
-  /** Database HITL opzionale (usato nei test per isolare `proposePendingAction`). */
+  /** Database HITL opzionale (usato nei test per isolare `proposePendingAction` di `proponi_voti`). */
   database?: HitlDatabase;
-  /**
-   * Invalidatore dei topic HITL (ticket film-v2/04). Assente = lo costruisce `createTools`
-   * con il `database` delle deps (o il db Core di default in produzione).
-   */
-  invalidateTopics?: FilmTopicInvalidator;
   /**
    * Workspace dell'istanza (usato nei test per verificare `persone/<slug>/*.md`
    * senza dipendere da `DATA_DIR`). Default: `workspaceDirFor(instanceId)`.
@@ -3680,42 +3543,6 @@ function compactLibraryItem(raw: unknown) {
   };
 }
 
-function compactProposalTitle(
-  tipo: FilmProposalType,
-  nome: string,
-  nomeAttuale: string | undefined,
-  acceso: boolean | undefined,
-  posizione: number | undefined,
-): string {
-  const clip = (s: string, max: number) =>
-    s.length > max ? `${s.slice(0, max - 1)}…` : s;
-  const label = clip(nomeAttuale?.trim() || nome.trim() || "riga", 28);
-  let raw = "";
-  if (tipo === "crea") raw = `Nuova riga "${clip(nome.trim(), 32)}"`;
-  else if (tipo === "rinomina")
-    raw = `Rinomina "${label}" in "${clip(nome.trim(), 24)}"`;
-  else if (tipo === "stato")
-    raw = `${acceso === false ? "Spegni" : "Accendi"} riga "${label}"`;
-  else if (tipo === "separa")
-    raw = `Separa "${clip(nome.trim(), 24)}" da "${label}"`;
-  else if (tipo === "unisci")
-    raw = `Unisci righe in "${clip(nome.trim(), 32)}"`;
-  else if (tipo === "semi")
-    raw = `Semi di "${label}"`;
-  else
-    raw =
-      posizione !== undefined
-        ? `Sposta "${label}" alla posizione ${posizione}`
-        : `Riordina "${label}"`;
-  return raw.slice(0, 80);
-}
-
-/** Riferimento a un titolo come lo passa l'agente: `tmdbId` nudo, `"tv:1420"` o `{ tmdbId, medium }`. */
-interface SeedRef {
-  tmdbId: number;
-  medium?: FilmMedium;
-}
-
 /** Dati uniformi dei tool quando un tmdbId è ambiguo tra film e serie. */
 function mediumAmbiguoData(err: MediumAmbiguoError) {
   return {
@@ -3730,56 +3557,6 @@ function mediumAmbiguoData(err: MediumAmbiguoError) {
 /** Risposta testuale dei tool (fuori da `runCall`) quando un tmdbId è ambiguo. */
 function mediumAmbiguoResult(err: MediumAmbiguoError) {
   return textResult(mediumAmbiguoData(err));
-}
-
-/**
- * Normalizza i `semi` ricevuti dal chiamante (interi, chiavi tipizzate `"tv:1420"` o
- * `{ tmdbId, medium }`). I duplicati sono rifiutati per identità canonica: `movie:1420` e
- * `tv:1420` sono due semi distinti, due copie dello stesso seme no.
- */
-function parseSeedRefs(
-  rawSemi: readonly unknown[],
-): { ok: true; refs: SeedRef[] } | { ok: false; message: string } {
-  const refs: SeedRef[] = [];
-  const seen = new Set<string>();
-  for (const raw of rawSemi) {
-    let tmdbId: unknown = raw;
-    let medium: FilmMedium | undefined;
-    if (typeof raw === "string") {
-      const parsed = parseChiaveSeme(raw);
-      if (!parsed) return { ok: false, message: `Seme non valido: ${raw}.` };
-      tmdbId = parsed.tmdbId;
-      medium = parsed.medium;
-    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-      const rec = raw as Record<string, unknown>;
-      tmdbId = rec.tmdbId;
-      if (rec.medium !== undefined && rec.medium !== null) {
-        const parsed = normalizeFilmMedium(rec.medium);
-        if (!parsed) {
-          return {
-            ok: false,
-            message: `Medium non valido per il seme TMDB ${String(rec.tmdbId)}: usa movie oppure series.`,
-          };
-        }
-        medium = parsed;
-      }
-    }
-    if (typeof tmdbId !== "number" || !Number.isSafeInteger(tmdbId) || tmdbId <= 0) {
-      return { ok: false, message: `Seme non valido: ${String(tmdbId)}.` };
-    }
-    const identita = medium ? chiaveSeme(medium, tmdbId) : `n:${tmdbId}`;
-    if (seen.has(identita)) {
-      return { ok: false, message: `Seme duplicato nella proposta: TMDB ${tmdbId}.` };
-    }
-    // Lo stesso tmdbId senza medium e con medium noto è ambiguo a valle (YACA lo risolve
-    // sulla chiave tipizzata): meglio rifiutarlo qui che far sovrascrivere un seme all'altro.
-    if (medium ? seen.has(`n:${tmdbId}`) : seen.has(chiaveSeme("movie", tmdbId)) || seen.has(chiaveSeme("series", tmdbId))) {
-      return { ok: false, message: `Seme duplicato nella proposta: TMDB ${tmdbId}.` };
-    }
-    seen.add(identita);
-    refs.push({ tmdbId, ...(medium ? { medium } : {}) });
-  }
-  return { ok: true, refs };
 }
 
 /**
@@ -3964,55 +3741,6 @@ async function resolveManualCatalogTitoli(
 }
 
 /**
- * Arricchisce i semi di una card `film.proposta` con titolo, anno, poster e medium.
- *
- * Perché passa da `resolveTitleMedium`: ogni seme porta con sé il medium con cui è stato
- * letto, altrimenti la card mostra il poster di *Breakfast on Pluto* al posto di *New Girl*.
- * - medium esplicito (riga corrente o `{ tmdbId, medium }`) → nessuna verifica;
- *   se la scheda manca si degrada al solo `TMDB <id>` (come prima);
- * - medium assente → verifica incrociata; se è ambiguo lancia `MediumAmbiguoError` e il
- *   tool rifiuta la proposta invece di indovinare.
- */
-async function enrichProposalSeeds(
-  detail: FilmDetailService,
-  instanceId: string,
-  refs: readonly SeedRef[],
-  rowMedium?: FilmMedium,
-): Promise<FilmProposalSeed[]> {
-  const out: FilmProposalSeed[] = [];
-
-  for (const ref of refs) {
-    const explicit = ref.medium ?? rowMedium ?? null;
-    try {
-      const resolved = await resolveTitleMedium(detail, instanceId, ref.tmdbId, {
-        medium: explicit,
-      });
-      out.push({
-        tmdbId: ref.tmdbId,
-        medium: resolved.medium,
-        titolo: resolved.detail?.titolo || `TMDB ${ref.tmdbId}`,
-        anno: resolved.detail?.anno ?? null,
-        poster: resolved.detail?.poster ?? null,
-      });
-    } catch (err) {
-      if (err instanceof MediumAmbiguoError) throw err;
-      // Con un medium esplicito il degrado al solo id è sicuro: nessun rischio di poster
-      // sbagliato. Senza medium, un errore infra non permette di determinarlo: si risale.
-      if (!explicit) throw err;
-      out.push({
-        tmdbId: ref.tmdbId,
-        medium: explicit,
-        titolo: `TMDB ${ref.tmdbId}`,
-        anno: null,
-        poster: null,
-      });
-    }
-  }
-
-  return out;
-}
-
-/**
  * Legge la scheda del titolo per la card dei voti (`film.voti`): usa il medium esplicito
  * se c'è, altrimenti verifica il titolo del seme contro i due medium. Un titolo ambiguo
  * lancia `MediumAmbiguoError`; gli altri errori degradano sul titolo del seme (nessun
@@ -4156,32 +3884,6 @@ export function createTools(
   const detail = deps.detail ?? createFilmDetailService({ yaca });
   const compileRetryDelaysMs =
     deps.compileRetryDelaysMs ?? DEFAULT_COMPILE_RETRY_DELAYS_MS;
-
-  /**
-   * Dopo una scrittura **riuscita** dell'agente: gli stessi topic delle card HITL, così il
-   * Core scade le proposte che nel frattempo non descrivono più la realtà (ticket film-v2/04).
-   * Mai un errore: l'invalidazione è un effetto collaterale, la scrittura è già avvenuta.
-   */
-  const invalidateTopics: FilmTopicInvalidator =
-    deps.invalidateTopics ??
-    createFilmTopicInvalidator({
-      databases: filmInvalidationDatabases(deps.database),
-      // I topic si leggono dagli handler del plugin: nessun I/O, solo la loro `topics()`.
-      hitlHandlers: createFilmHitlHandlers({ yaca }),
-    });
-
-  /**
-   * Invalida i topic toccati da una scrittura riuscita. L'istanza è quella della chat
-   * (`chatInstanceId`), la stessa con cui nascono le proposte: una chat senza istanza
-   * produce proposte con `instance_id` nullo e qui si confronta con null, come il Core.
-   */
-  const invalidateAfterWrite = (topics: string[]) => {
-    invalidateTopics({
-      userId: ctx.userId,
-      instanceId: ctx.chatInstanceId ?? null,
-      topics,
-    });
-  };
 
   const runCall = async (
     handler: (instanceId: string) => Promise<unknown>,
@@ -4346,7 +4048,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe correnti della home con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
+        `Legge le righe correnti della home con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`modifica_cura\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -5183,22 +4885,22 @@ export function createTools(
       name: "modifica_cura",
       label: FILM_TOOL_LABELS.modifica_cura!,
       description:
-        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `nascondiRiga` per nascondere/ripristinare in modo reversibile una riga motore già spenta, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore` e `riga.nascondi`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma. L'esito distingue `righeModificateDalDelta` (calcolato dalle operazioni del delta) da `righeCambiateCompilazione` (diff completo del `/compile`): riporta all'utente solo le righeModificateDalDelta; le altre sono effetto della compilazione.",
+        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `nascondiRiga` per nascondere/ripristinare in modo reversibile una riga motore già spenta, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore` e `riga.nascondi`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` (azione diretta). L'esito distingue `righeModificateDalDelta` (calcolato dalle operazioni del delta) da `righeCambiateCompilazione` (diff completo del `/compile`): riporta all'utente solo le righeModificateDalDelta; le altre sono effetto della compilazione.",
       parameters: DeltaCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeltaCureParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
           const completo = params.completo === true;
 
-          // `cura.svuota` è distruttivo e deve passare dalla card confirm di `scrivi_cura`.
+          // `cura.svuota` è un reset completo: non va mescolato con operazioni delta.
           if (params.operazioni?.some((op) => op.op === "cura.svuota")) {
             return {
               status: "error",
               code: "richiesta_non_valida",
               httpStatus: 400,
               message:
-                "`cura.svuota` non è ammesso in `modifica_cura`: usa `scrivi_cura` con `[{ op: \"cura.svuota\" }]` per aprire la card di conferma.",
-              hint: "Per azzerare l'intera cura usa `scrivi_cura` con la sola operazione `cura.svuota` e attendi la conferma con `hitl_wait`.",
+                "`cura.svuota` non è ammesso in `modifica_cura`: usa `scrivi_cura` con `[{ op: \"cura.svuota\" }]`.",
+              hint: "Per azzerare l'intera cura usa `scrivi_cura` con la sola operazione `cura.svuota`.",
             };
           }
 
@@ -5504,7 +5206,6 @@ export function createTools(
 
           const savedCure = compactCureResponse(curePayload);
           const cureOut = completo ? savedCure : compactCureSummary(savedCure);
-          invalidateAfterWrite(filmCureTopics(profileId));
 
           const compileInit: RequestInit = profileId
             ? { method: "POST", body: JSON.stringify({ profileId }) }
@@ -5651,42 +5352,24 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 12 operazioni ammesse — inclusa `riga.nascondi` per nascondere/ripristinare righe motore già spente — max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro le righe correnti (`/rows`) e valida `riga.nascondi` (solo righe motore spente; preserva quelle già nascoste in cura); dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per la home compilata intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 12 operazioni ammesse — inclusa `riga.nascondi` per nascondere/ripristinare righe motore già spente — max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota` (azione diretta, nessuna card). Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro le righe correnti (`/rows`) e valida `riga.nascondi` (solo righe motore spente; preserva quelle già nascoste in cura); dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per la home compilata intera.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
           const completo = params.completo === true;
 
-          // `cura.svuota` azzera tutte le righe dell'agente: da confermare con una card
-          // (`film.svuota_cura`, confirm) invece di scrivere di slancio (ticket film-v2/04).
-          // La versione attesa si legge alla conferma: qui non la fissiamo.
-          if (params.operazioni.some((op) => op.op === "cura.svuota")) {
-            if (params.operazioni.length !== 1) {
-              return {
-                status: "error",
-                code: "richiesta_non_valida",
-                message:
-                  "`cura.svuota` deve essere l'unica operazione della richiesta.",
-              };
-            }
-            const emptyPayload: FilmEmptyCurePayload = {
-              title: "Svuota la cura",
-              ...(profileId ? { profileId } : {}),
-            };
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_EMPTY_CURE_ACTION_TYPE,
-              emptyPayload,
-              filmEmptyCureDedupeKey(emptyPayload),
-            );
+          // `cura.svuota` deve restare l'unica operazione della richiesta; poi segue
+          // direttamente PUT /cure + POST /compile (nessuna card di conferma).
+          if (
+            params.operazioni.some((op) => op.op === "cura.svuota") &&
+            params.operazioni.length !== 1
+          ) {
             return {
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
-              ...(profileId ? { profileId } : {}),
-              nota: "La versione attesa della cura verrà letta al momento della conferma.",
-              summary:
-                "Svuotare la cura azzera tutte le righe: ho inviato una card di conferma e nessuna modifica è stata fatta. Aspetta la decisione dell'utente con `hitl_wait`.",
+              status: "error",
+              code: "richiesta_non_valida",
+              message:
+                "`cura.svuota` deve essere l'unica operazione della richiesta.",
             };
           }
 
@@ -5811,10 +5494,6 @@ export function createTools(
           }
           const savedCure = compactCureResponse(curePayload);
           const cureOut = completo ? savedCure : compactCureSummary(savedCure);
-          // La cura è cambiata: le proposte spontanee pendenti sullo stesso profilo non
-          // descrivono più la home reale (best-effort, prima della compilazione: anche se
-          // il motore poi fallisce, la cura è già scritta).
-          invalidateAfterWrite(filmCureTopics(profileId));
 
           // Auto-compilazione con retry breve su `409 compilazione_in_corso`: solo dopo un PUT riuscito.
           const compileInit: RequestInit = profileId
@@ -6254,7 +5933,7 @@ export function createTools(
       name: "rinomina_profilo",
       label: FILM_TOOL_LABELS.rinomina_profilo!,
       description:
-        "Rinomina un profilo-persona esistente (`PATCH /api/profilo/profili/:id` con il solo `nome`). Per cambiare il tipo usa `cambia_tipo_profilo` (dietro conferma). Usalo solo su richiesta esplicita dell'utente.",
+        "Rinomina un profilo-persona esistente (`PATCH /api/profilo/profili/:id` con il solo `nome`). Per cambiare il tipo usa `cambia_tipo_profilo`. Usalo solo su richiesta esplicita dell'utente.",
       parameters: RenameProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RenameProfileParamsSchema>) {
         const profileId = params.profileId.trim();
@@ -6277,9 +5956,6 @@ export function createTools(
           const result = await yaca.renameProfileForInstance(instanceId, profileId, {
             nome,
           });
-          // Il nome del profilo è cambiato: eventuali card che lo descrivevano col nome
-          // vecchio (eliminazione, altra rinomina) non sono più attuali.
-          invalidateAfterWrite(filmProfileRenameTopics(profileId));
           return {
             status: "ok",
             ...result,
@@ -6292,11 +5968,9 @@ export function createTools(
       name: "cambia_tipo_profilo",
       label: FILM_TOOL_LABELS.cambia_tipo_profilo!,
       description:
-        "Propone una card di conferma HITL (`confirm`, `film.cambia_tipo_profilo`) per cambiare il tipo di un profilo-persona (`generale | anime | bambini`). NON modifica subito: la home corrente verrà svuotata e andrà ricompilata con le regole del nuovo tipo (la cura resta). Aspetta la decisione dell'utente con `hitl_wait`.",
+        "Cambia direttamente il tipo di un profilo-persona (`PATCH /api/profilo/profili/:id` con `generale | anime | bambini`) e poi compila automaticamente la home del profilo per ricostruirla col nuovo tipo (la cura salvata resta). Usalo solo su richiesta esplicita dell'utente.",
       parameters: ChangeProfileTypeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ChangeProfileTypeParamsSchema>) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
         const profileId = params.profileId.trim();
         if (!profileId) {
           return textResult({
@@ -6314,54 +5988,90 @@ export function createTools(
           });
         }
 
-        try {
+        return runCall(async (instanceId) => {
           const { profiles } = await yaca.listProfilesForInstance(instanceId);
           const target = profiles.find((p) => p.id === profileId);
           if (!target) {
-            return textResult({
+            return {
               status: "error",
               code: "non_trovato",
               httpStatus: 404,
               message: `Profilo non trovato: ${profileId}.`,
-            });
+            };
           }
           if (target.tipo === rawTipo) {
-            return textResult({
+            return {
               status: "ok",
               changed: false,
               profileId: target.id,
               name: target.name,
               tipo: target.tipo,
               message: `Il profilo "${target.name}" è già di tipo ${rawTipo}.`,
-            });
+            };
           }
 
-          const payload: FilmChangeProfileTypePayload = {
-            profileId: target.id,
-            name: target.name,
-            ...(target.emoji ? { emoji: target.emoji } : {}),
-            tipoAttuale: target.tipo,
-            tipoNuovo: rawTipo,
-          };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_CHANGE_PROFILE_TYPE_ACTION_TYPE,
-            payload,
-            filmChangeProfileTypeDedupeKey(payload),
+          const updated = await yaca.changeProfileTypeForInstance(
+            instanceId,
+            target.id,
+            { tipo: rawTipo },
           );
+          const resolvedName = updated.profilo?.name ?? target.name;
+          const resolvedType = updated.profilo?.tipo ?? rawTipo;
 
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
+          // YACA svuota la home al cambio tipo: ricompiliamo subito così l'utente non
+          // si ritrova una home vuota dopo il cambio (la cura resta invariata).
+          const compileBody = { profileId: target.id };
+          const compiled = await compileWithRetry(
+            () => yaca.compileForInstance(instanceId, compileBody, target.id),
+            compileRetryDelaysMs,
+          );
+          if (!compiled.ok) {
+            const attemptNote =
+              compiled.tentativi > 1 ? ` dopo ${compiled.tentativi} tentativi` : "";
+            return {
+              status: "partial",
+              changed: true,
+              profileId: target.id,
+              name: resolvedName,
+              tipoPrecedente: target.tipo,
+              tipo: resolvedType,
+              activeProfileId: updated.activeProfileId,
+              configVersion: updated.configVersion,
+              manifestChanged: updated.manifestChanged,
+              compilazione: {
+                esito: "errore",
+                tentativi: compiled.tentativi,
+                ...toErrorInfo(compiled.error),
+              },
+              message: `Tipo del profilo "${resolvedName}" cambiato in "${resolvedType}", ma compilazione fallita${attemptNote}: la cura è rimasta invariata, riprova a compilare.`,
+            };
+          }
+
+          const rawRows = Array.isArray(compiled.payload.righe)
+            ? compiled.payload.righe
+            : [];
+          return {
+            status: "ok",
+            changed: true,
             profileId: target.id,
-            name: target.name,
-            tipoAttuale: target.tipo,
-            tipoNuovo: rawTipo,
-            summary: `Card di conferma inviata per cambiare "${target.name}" da ${target.tipo} a ${rawTipo}. La home corrente verrà svuotata e andrà ricompilata; la cura resta invariata: aspetta la decisione dell'utente con \`hitl_wait\`.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+            name: resolvedName,
+            tipoPrecedente: target.tipo,
+            tipo: resolvedType,
+            activeProfileId: updated.activeProfileId,
+            configVersion: updated.configVersion,
+            manifestChanged: updated.manifestChanged,
+            compilazione: {
+              esito: "ok",
+              durataMs:
+                typeof compiled.payload.durataMs === "number"
+                  ? compiled.payload.durataMs
+                  : null,
+              totaleRighe: rawRows.length,
+              tentativi: compiled.tentativi,
+            },
+            message: `Tipo del profilo "${resolvedName}" cambiato in "${resolvedType}" e home ricompilata con il nuovo tipo (la cura è rimasta invariata).`,
+          };
+        });
       },
     },
 
@@ -6394,11 +6104,9 @@ export function createTools(
       name: "elimina_profilo",
       label: FILM_TOOL_LABELS.elimina_profilo!,
       description:
-        "Propone una card di conferma HITL per eliminare un profilo-persona YACA. NON elimina mai direttamente: la cancellazione avviene solo se l'utente conferma la card (che elenca cronologia, gusti e cura persi).",
+        "Elimina direttamente un profilo-persona YACA (`DELETE /api/profilo/profili/:id`) insieme a cronologia, profilo dei gusti e cura. Operazione irreversibile: usala solo su richiesta esplicita dell'utente. L'ultimo profilo dell'account non può essere eliminato.",
       parameters: DeleteProfileParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeleteProfileParamsSchema>) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
         const profileId = params.profileId.trim();
         if (!profileId) {
           return textResult({
@@ -6408,58 +6116,39 @@ export function createTools(
           });
         }
 
-        try {
-          const { profiles, activeProfileId } = await yaca.listProfilesForInstance(instanceId);
+        return runCall(async (instanceId) => {
+          const { profiles } = await yaca.listProfilesForInstance(instanceId);
           const target = profiles.find((p) => p.id === profileId);
           if (!target) {
-            return textResult({
+            return {
               status: "error",
               code: "non_trovato",
               httpStatus: 404,
               message: `Profilo non trovato: ${profileId}.`,
-            });
+            };
           }
           if (profiles.length <= 1) {
-            return textResult({
+            return {
               status: "error",
               code: "richiesta_non_valida",
               httpStatus: 400,
               message:
                 "L'ultimo profilo dell'account non si elimina: l'account resterebbe senza profilo.",
-            });
+            };
           }
 
-          const losses = [...PROFILE_DELETE_LOSSES];
-          const payload: FilmDeleteProfilePayload = {
-            profileId: target.id,
+          const deleted = await yaca.deleteProfileForInstance(instanceId, target.id);
+          return {
+            status: "ok",
+            deletedProfileId: deleted.profiloEliminato,
             name: target.name,
-            tipo: target.tipo,
-            ...(target.emoji ? { emoji: target.emoji } : {}),
-            attivo:
-              activeProfileId !== null
-                ? target.id === activeProfileId
-                : target.attivo,
-            losses,
+            activeProfileId: deleted.activeProfileId,
+            remainingProfiles: deleted.profiles.length,
+            configVersion: deleted.configVersion,
+            manifestChanged: deleted.manifestChanged,
+            message: `Profilo "${target.name}" eliminato insieme a cronologia, gusti e cura.`,
           };
-
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_DELETE_PROFILE_ACTION_TYPE,
-            payload,
-            filmDeleteProfileDedupeKey(payload),
-          );
-
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
-            profileId: target.id,
-            name: target.name,
-            losses,
-            summary: `Card di conferma inviata per eliminare "${target.name}". Aspetta la decisione dell'utente: nessuna eliminazione è stata eseguita.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+        });
       },
     },
 
@@ -6573,753 +6262,6 @@ export function createTools(
       },
     },
 
-    {
-      name: "proponi_modifica",
-      label: FILM_TOOL_LABELS.proponi_modifica!,
-      description:
-        "Propone una modifica spontanea di una riga tramite card HITL modificabile `film.proposta` (`tipo`: crea | rinomina | stato | ordina | separa | unisci | semi) con anteprima poster, nome modificabile (max 32), chip semi (con il medium esatto: «Serie · New Girl») e posizione. Ogni seme accetta `{ tmdbId, medium }`, una chiave tipizzata (`tv:1420`) o un tmdbId nudo: passa la chiave o il medium quando lo conosci (dai `semiChiavi` di `righe` o dai `semi`), altrimenti un id condiviso tra film e serie viene rifiutato con `medium_ambiguo`. Alla conferma la cura viene scritta con le chiavi tipizzate (`movie:<id>` | `tv:<id>`). Per separare semi da una riga del motore usa `tipo: \"separa\"`; per fondere due righe esistenti nella prima usa `tipo: \"unisci\"` con `righe: [id1, id2]` e `nome`; per aggiungere/togliere semi su una riga esistente usa `tipo: \"semi\"` con `rowId`, `aggiungi?`, `togli?` (sulle righe motore solo chiavi tipizzate o `{ tmdbId, medium }`, mai numeri nudi). NON scrive nulla su YACA né compila finché l'utente non conferma.",
-      parameters: ProposeChangeParamsSchema,
-      async execute(_toolCallId: string, params: Static<typeof ProposeChangeParamsSchema>) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
-        const profileId = params.profileId?.trim() || undefined;
-        const motivo = params.motivo?.trim() || undefined;
-
-        try {
-          const qs = buildQuery({ profileId });
-          const [cureRaw, rowsRaw] = await Promise.all([
-            yaca.requestForInstance(instanceId, `/api/agent/v1/cure${qs}`, {
-              method: "GET",
-            }),
-            yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
-              method: "GET",
-            }),
-          ]);
-
-          const curePayload = asRecord(cureRaw);
-          const rowsPayload = asRecord(rowsRaw);
-          const cureOps = Array.isArray(curePayload.operazioni)
-            ? (curePayload.operazioni as Array<Record<string, unknown>>)
-            : [];
-          const liveRows = Array.isArray(rowsPayload.righe)
-            ? (rowsPayload.righe as Array<Record<string, unknown>>)
-                .slice(0, MAX_ROWS)
-                .sort((a, b) => {
-                  const oa = typeof a.ordine === "number" ? a.ordine : 999;
-                  const ob = typeof b.ordine === "number" ? b.ordine : 999;
-                  return oa - ob;
-                })
-            : [];
-
-          const ordineCorrente = liveRows
-            .map((r) => asString(r.rowId))
-            .filter((id): id is string => id !== null);
-          const totaleRighe = Math.min(
-            MAX_ROWS,
-            Math.max(1, ordineCorrente.length + (params.tipo === "crea" ? 1 : 0)),
-          );
-
-          if (params.tipo === "crea") {
-            const nome = params.nome?.trim() ?? "";
-            if (!nome) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: "Indica il nome della nuova riga proposta (max 32 caratteri).",
-              });
-            }
-            if (nome.length > MAX_ROW_NAME_CHARS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
-              });
-            }
-            const rawRowId = params.rowId?.trim();
-            if (rawRowId && !AGENT_ROW_ID_REGEX.test(rawRowId)) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Identificativo riga non valido: "${rawRowId}". Usa il formato r_<id> oppure omettilo.`,
-              });
-            }
-            const rawSemi = Array.isArray(params.semi) ? params.semi : [];
-            if (rawSemi.length === 0) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message:
-                  "Indica da 1 a 20 semi (`tmdbId` o chiave tipizzata) per proporre una nuova riga.",
-              });
-            }
-            if (rawSemi.length > FILM_PROPOSAL_MAX_SEEDS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
-              });
-            }
-            const parsedSeeds = parseSeedRefs(rawSemi);
-            if (!parsedSeeds.ok) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: parsedSeeds.message,
-              });
-            }
-
-            // Per una riga nuova non c'è un medium di riga: ogni seme usa il proprio
-            // `medium` esplicito oppure la verifica incrociata (ambiguo → rifiuto).
-            const semi = await enrichProposalSeeds(detail, instanceId, parsedSeeds.refs);
-            const posizione = params.posizione;
-            const payload: FilmProposalPayload = {
-              title: compactProposalTitle("crea", nome, undefined, undefined, posizione),
-              tipo: "crea",
-              ...(rawRowId ? { rowId: rawRowId } : {}),
-              nome,
-              ...(motivo ? { motivo } : {}),
-              ...(posizione !== undefined ? { posizione } : {}),
-              totaleRighe,
-              origine: "agente",
-              ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
-              semi,
-              ...(profileId ? { profileId } : {}),
-            };
-
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_PROPOSAL_ACTION_TYPE,
-              payload,
-              filmProposalDedupeKey(payload),
-            );
-
-            return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
-              tipo: "crea",
-              nome,
-              countSemi: semi.length,
-              ...(posizione !== undefined ? { posizione } : {}),
-              summary: `Proposta inviata per la nuova riga "${nome}" (${semi.length} semi). Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
-            });
-          }
-
-          if (params.tipo === "unisci") {
-            const nome = params.nome?.trim() ?? "";
-            if (!nome) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: "Indica il nome della riga risultante dall'unione (max 32 caratteri).",
-              });
-            }
-            if (nome.length > MAX_ROW_NAME_CHARS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
-              });
-            }
-            const rawRighe = Array.isArray(params.righe)
-              ? params.righe.map((id) => (typeof id === "string" ? id.trim() : ""))
-              : [];
-            if (rawRighe.length !== 2 || !rawRighe[0] || !rawRighe[1]) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: "Indica esattamente due `rowId` diversi in `righe` da unire.",
-              });
-            }
-            const [id1, id2] = rawRighe as [string, string];
-            if (id1 === id2) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: "Scegli due righe diverse da unire.",
-              });
-            }
-
-            const readRowRefs = (
-              liveRow: Record<string, unknown> | undefined,
-              cureAddOp: Record<string, unknown> | undefined,
-            ): { refs: SeedRef[]; rowMedium: FilmMedium | null } => {
-              const rowMedium: FilmMedium | null = normalizeFilmMedium(liveRow?.medium);
-              const refs: SeedRef[] = [];
-              const seen = new Set<string>();
-              if (liveRow) {
-                const semiList = Array.isArray(liveRow.semi) ? liveRow.semi : [];
-                const rawChiavi = Array.isArray(liveRow.semiChiavi) ? liveRow.semiChiavi : [];
-                for (let i = 0; i < semiList.length; i++) {
-                  if (refs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
-                  const id = semiList[i];
-                  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
-                  const fromChiave = parseChiaveSeme(rawChiavi[i]);
-                  const medium = fromChiave?.medium ?? rowMedium ?? undefined;
-                  const ident = medium ? chiaveSeme(medium, id) : `n:${id}`;
-                  if (seen.has(ident)) continue;
-                  seen.add(ident);
-                  refs.push({ tmdbId: id, ...(medium ? { medium } : {}) });
-                }
-              } else if (cureAddOp) {
-                const parsedOpSeeds = parseSeedRefs(
-                  Array.isArray(cureAddOp.semi) ? cureAddOp.semi : [],
-                );
-                if (parsedOpSeeds.ok) {
-                  for (const ref of parsedOpSeeds.refs) {
-                    if (refs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
-                    const medium = ref.medium ?? rowMedium ?? undefined;
-                    const ident = medium ? chiaveSeme(medium, ref.tmdbId) : `n:${ref.tmdbId}`;
-                    if (seen.has(ident)) continue;
-                    seen.add(ident);
-                    refs.push({ tmdbId: ref.tmdbId, ...(medium ? { medium } : {}) });
-                  }
-                }
-              }
-              return { refs, rowMedium };
-            };
-
-            const resolveRow = (id: string) => {
-              const liveRow = liveRows.find((r) => asString(r.rowId) === id);
-              const cureAddOp = cureOps.find(
-                (op) => op.op === "riga.aggiungi" && asString(op.rowId) === id,
-              );
-              return { liveRow, cureAddOp };
-            };
-
-            const first = resolveRow(id1);
-            if (!first.liveRow && !first.cureAddOp) {
-              return textResult({
-                status: "error",
-                code: "non_trovato",
-                httpStatus: 404,
-                message: `Riga non trovata nelle righe correnti né nella cura: ${id1}.`,
-              });
-            }
-            const second = resolveRow(id2);
-            if (!second.liveRow && !second.cureAddOp) {
-              return textResult({
-                status: "error",
-                code: "non_trovato",
-                httpStatus: 404,
-                message: `Riga non trovata nelle righe correnti né nella cura: ${id2}.`,
-              });
-            }
-
-            const nome1 =
-              asString(first.liveRow?.nome) ?? asString(first.cureAddOp?.nome) ?? id1;
-            const nome2 =
-              asString(second.liveRow?.nome) ?? asString(second.cureAddOp?.nome) ?? id2;
-            const firstRefs = readRowRefs(first.liveRow, first.cureAddOp);
-            const secondRefs = readRowRefs(second.liveRow, second.cureAddOp);
-            const previewCount = unisciSemiAnteprima(firstRefs.refs, secondRefs.refs).length;
-            if (previewCount > FILM_PROPOSAL_MAX_SEEDS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `L'unione supera il limite di ${FILM_PROPOSAL_MAX_SEEDS} semi per riga (${previewCount} semi).`,
-              });
-            }
-
-            const enrichedFirst = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              firstRefs.refs,
-              firstRefs.rowMedium ?? undefined,
-            );
-            const enrichedSecond = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              secondRefs.refs,
-              secondRefs.rowMedium ?? undefined,
-            );
-            const semi = unisciSemiAnteprima(enrichedFirst, enrichedSecond);
-            const origine: "agente" | "motore" =
-              first.liveRow?.origine === "agente" || Boolean(first.cureAddOp)
-                ? second.liveRow?.origine === "agente" || Boolean(second.cureAddOp)
-                  ? "agente"
-                  : "motore"
-                : "motore";
-
-            const payload: FilmProposalPayload = {
-              title: compactProposalTitle("unisci", nome, undefined, undefined, undefined),
-              tipo: "unisci",
-              righe: [id1, id2],
-              nomiRighe: [nome1, nome2],
-              nomeAttuale: `${nome1} + ${nome2}`.slice(0, 64),
-              nome,
-              ...(motivo ? { motivo } : {}),
-              totaleRighe: Math.max(1, ordineCorrente.length - 1),
-              origine,
-              ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
-              semi,
-              ...(profileId ? { profileId } : {}),
-            };
-
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_PROPOSAL_ACTION_TYPE,
-              payload,
-              filmProposalDedupeKey(payload),
-            );
-
-            return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
-              tipo: "unisci",
-              righe: [id1, id2],
-              nome,
-              countSemi: semi.length,
-              summary: `Proposta inviata per unire "${nome1}" e "${nome2}" in "${nome}" (${semi.length} semi). Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
-            });
-          }
-
-          // Modifiche su riga esistente: `rinomina | stato | ordina`.
-          const rowId = params.rowId?.trim() ?? "";
-          if (!rowId) {
-            return textResult({
-              status: "error",
-              code: "richiesta_non_valida",
-              message: `Indica \`rowId\` della riga da modificare (${params.tipo}).`,
-            });
-          }
-
-          const liveRow = liveRows.find((r) => asString(r.rowId) === rowId);
-          const cureAddOp = cureOps.find(
-            (op) => op.op === "riga.aggiungi" && asString(op.rowId) === rowId,
-          );
-          if (!liveRow && !cureAddOp) {
-            return textResult({
-              status: "error",
-              code: "non_trovato",
-              httpStatus: 404,
-              message: `Riga non trovata nelle righe correnti né nella cura: ${rowId}.`,
-            });
-          }
-
-          const nomeAttuale =
-            asString(liveRow?.nome) ?? asString(cureAddOp?.nome) ?? rowId;
-          const origine: "agente" | "motore" =
-            liveRow?.origine === "agente" || Boolean(cureAddOp)
-              ? "agente"
-              : "motore";
-          // Il medium della riga viva è la fonte esplicita per i suoi semi. Se la riga
-          // esiste solo nella cura (`riga.aggiungi` non dichiara il medium) resta `null`:
-          // in quel caso si passa alla verifica incrociata invece di indovinare «movie».
-          const rowMedium: FilmMedium | null = normalizeFilmMedium(liveRow?.medium);
-
-          let nome = nomeAttuale;
-          if (params.tipo === "rinomina" || params.tipo === "separa") {
-            const proposedName = params.nome?.trim() ?? "";
-            if (!proposedName) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message:
-                  params.tipo === "separa"
-                    ? "Indica il nome della nuova riga separata (max 32 caratteri)."
-                    : "Indica il nuovo nome proposto per la riga (max 32 caratteri).",
-              });
-            }
-            if (proposedName.length > MAX_ROW_NAME_CHARS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Il nome della riga non può superare ${MAX_ROW_NAME_CHARS} caratteri.`,
-              });
-            }
-            nome = proposedName;
-          } else if (params.nome?.trim()) {
-            nome = params.nome.trim().slice(0, MAX_ROW_NAME_CHARS);
-          }
-
-          if (params.tipo === "stato" && typeof params.acceso !== "boolean") {
-            return textResult({
-              status: "error",
-              code: "richiesta_non_valida",
-              message: "Indica `acceso` (true o false) per proporre l'accensione o lo spegnimento della riga.",
-            });
-          }
-
-          let posizione = params.posizione;
-          if (params.tipo === "ordina") {
-            if (
-              posizione === undefined ||
-              !Number.isInteger(posizione) ||
-              posizione < 1 ||
-              posizione > MAX_ROWS
-            ) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Indica una \`posizione\` intera compresa tra 1 e ${MAX_ROWS}.`,
-              });
-            }
-          } else if (posizione === undefined && liveRow) {
-            if (
-              typeof liveRow.ordine === "number" &&
-              Number.isInteger(liveRow.ordine) &&
-              liveRow.ordine >= 1 &&
-              liveRow.ordine <= MAX_ROWS
-            ) {
-              posizione = liveRow.ordine;
-            }
-          }
-
-          // Semi della riga con il loro medium: `semiChiavi` (allineate a `semi`) è la
-          // fonte autoritativa; se manca (risposte vecchie) si ripiega sul medium della
-          // riga e, in ultima istanza, sulla verifica incrociata più avanti. Per le righe
-          // presenti solo nella cura si leggono i semi dell'operazione, che possono già
-          // essere chiavi tipizzate.
-          const rowRefs: SeedRef[] = [];
-          const rowIdents = new Set<string>();
-          if (liveRow) {
-            const semiList = Array.isArray(liveRow.semi) ? liveRow.semi : [];
-            const rawChiavi = Array.isArray(liveRow.semiChiavi) ? liveRow.semiChiavi : [];
-            for (let i = 0; i < semiList.length; i++) {
-              if (rowRefs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
-              const id = semiList[i];
-              if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) continue;
-              const fromChiave = parseChiaveSeme(rawChiavi[i]);
-              const medium = fromChiave?.medium ?? rowMedium ?? undefined;
-              const ident = medium ? chiaveSeme(medium, id) : `n:${id}`;
-              if (rowIdents.has(ident)) continue;
-              rowIdents.add(ident);
-              rowRefs.push({ tmdbId: id, ...(medium ? { medium } : {}) });
-            }
-          } else if (cureAddOp) {
-            const parsedOpSeeds = parseSeedRefs(
-              Array.isArray(cureAddOp.semi) ? cureAddOp.semi : [],
-            );
-            if (parsedOpSeeds.ok) {
-              for (const ref of parsedOpSeeds.refs) {
-                if (rowRefs.length >= FILM_PROPOSAL_MAX_SEEDS) break;
-                const medium = ref.medium ?? rowMedium ?? undefined;
-                const ident = medium ? chiaveSeme(medium, ref.tmdbId) : `n:${ref.tmdbId}`;
-                if (rowIdents.has(ident)) continue;
-                rowIdents.add(ident);
-                rowRefs.push({ tmdbId: ref.tmdbId, ...(medium ? { medium } : {}) });
-              }
-            }
-          }
-
-          let semi: FilmProposalSeed[];
-          let semiRiga: FilmProposalSeed[] | undefined;
-          let aggiungi: FilmProposalSeed[] | undefined;
-          let togli: FilmProposalSeed[] | undefined;
-
-          if (params.tipo === "semi") {
-            const rawAggiungi = Array.isArray(params.aggiungi) ? params.aggiungi : [];
-            const rawTogli = Array.isArray(params.togli) ? params.togli : [];
-            if (rawAggiungi.length === 0 && rawTogli.length === 0) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message:
-                  "Indica almeno un seme in `aggiungi` o `togli` per proporre la correzione dei semi.",
-              });
-            }
-            if (
-              rawAggiungi.length > FILM_PROPOSAL_MAX_SEEDS ||
-              rawTogli.length > FILM_PROPOSAL_MAX_SEEDS
-            ) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Ogni lista (\`aggiungi\`/\`togli\`) può contenere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
-              });
-            }
-
-            const parsedAdd = parseSeedRefs(rawAggiungi);
-            if (!parsedAdd.ok) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: parsedAdd.message,
-              });
-            }
-            const parsedRemove = parseSeedRefs(rawTogli);
-            if (!parsedRemove.ok) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: parsedRemove.message,
-              });
-            }
-
-            if (origine === "motore") {
-              for (const [label, refs] of [
-                ["aggiungi", parsedAdd.refs],
-                ["togli", parsedRemove.refs],
-              ] as const) {
-                for (const ref of refs) {
-                  if (!ref.medium) {
-                    return textResult({
-                      status: "error",
-                      code: "richiesta_non_valida",
-                      message: `Sulle righe del motore \`${label}\` accetta solo chiavi tipizzate (\`movie:<id>\` | \`tv:<id>\`) o \`{ tmdbId, medium }\`, mai numeri nudi (seme TMDB ${ref.tmdbId}).`,
-                    });
-                  }
-                }
-              }
-            }
-
-            const refIdent = (ref: SeedRef) =>
-              ref.medium ? chiaveSeme(ref.medium, ref.tmdbId) : `n:${ref.tmdbId}`;
-            const sameRef = (a: SeedRef, b: SeedRef) =>
-              a.medium && b.medium
-                ? a.medium === b.medium && a.tmdbId === b.tmdbId
-                : a.tmdbId === b.tmdbId;
-
-            for (const add of parsedAdd.refs) {
-              if (parsedRemove.refs.some((rem) => sameRef(add, rem))) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme TMDB ${add.tmdbId} non può comparire sia in \`aggiungi\` sia in \`togli\`.`,
-                });
-              }
-            }
-
-            const removeRefs: SeedRef[] = [];
-            for (const ref of parsedRemove.refs) {
-              const matches = ref.medium
-                ? rowRefs.filter(
-                    (r) =>
-                      r.medium !== undefined &&
-                      chiaveSeme(r.medium, r.tmdbId) === chiaveSeme(ref.medium!, ref.tmdbId),
-                  )
-                : rowRefs.filter((r) => r.tmdbId === ref.tmdbId);
-              if (matches.length === 0) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme TMDB ${ref.tmdbId} non appartiene alla riga "${nomeAttuale}".`,
-                });
-              }
-              if (matches.length > 1) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme ${ref.tmdbId} esiste in due medium nella riga "${nomeAttuale}": usa la chiave tipizzata (movie:<id> o tv:<id>).`,
-                });
-              }
-              const match = matches[0]!;
-              if (!removeRefs.some((r) => refIdent(r) === refIdent(match))) {
-                removeRefs.push(match);
-              }
-            }
-
-            for (const ref of parsedAdd.refs) {
-              if (rowRefs.some((r) => sameRef(r, ref))) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme TMDB ${ref.tmdbId} è già presente nella riga "${nomeAttuale}".`,
-                });
-              }
-            }
-
-            const resultingRefs = anteprimaSemiRiga(
-              rowRefs,
-              parsedAdd.refs,
-              removeRefs,
-            );
-            if (resultingRefs.length === 0) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `La riga "${nomeAttuale}" deve mantenere almeno 1 seme.`,
-              });
-            }
-            if (resultingRefs.length > FILM_PROPOSAL_MAX_SEEDS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `La modifica supera il limite di ${FILM_PROPOSAL_MAX_SEEDS} semi per riga (${resultingRefs.length} semi).`,
-              });
-            }
-
-            const enrichedRow = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              rowRefs,
-              rowMedium ?? undefined,
-            );
-            const enrichedAdd = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              parsedAdd.refs,
-            );
-            const byIdent = new Map(
-              enrichedRow.map((s) => [
-                s.medium ? chiaveSeme(s.medium, s.tmdbId) : `n:${s.tmdbId}`,
-                s,
-              ]),
-            );
-            const enrichedRemove = removeRefs
-              .map((ref) => {
-                const direct = byIdent.get(refIdent(ref));
-                if (direct) return direct;
-                const byId = enrichedRow.filter((s) => s.tmdbId === ref.tmdbId);
-                return byId.length === 1 ? byId[0] : undefined;
-              })
-              .filter((s): s is FilmProposalSeed => s !== undefined);
-
-            semi = enrichedRow;
-            aggiungi = enrichedAdd;
-            togli = enrichedRemove;
-          } else if (params.tipo === "separa") {
-            const rawExtract = Array.isArray(params.semi) ? params.semi : [];
-            if (rawExtract.length === 0) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message:
-                  "Indica da 1 a 20 semi (`tmdbId` o chiave tipizzata `movie:<id>`/`tv:<id>`) da separare dalla riga.",
-              });
-            }
-            if (rawExtract.length > FILM_PROPOSAL_MAX_SEEDS) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Una riga può avere al massimo ${FILM_PROPOSAL_MAX_SEEDS} semi.`,
-              });
-            }
-            const parsedExtract = parseSeedRefs(rawExtract);
-            if (!parsedExtract.ok) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: parsedExtract.message,
-              });
-            }
-            const extractRefs: SeedRef[] = [];
-            for (const ref of parsedExtract.refs) {
-              // Con la chiave tipizzata si confronta l'identità canonica (movie:1420 ≠ tv:1420);
-              // col numero nudo si accetta l'unico seme della riga con quel tmdbId.
-              const matches = ref.medium
-                ? rowRefs.filter(
-                    (r) =>
-                      r.medium !== undefined &&
-                      chiaveSeme(r.medium, r.tmdbId) === chiaveSeme(ref.medium!, ref.tmdbId),
-                  )
-                : rowRefs.filter((r) => r.tmdbId === ref.tmdbId);
-              if (matches.length === 0) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme TMDB ${ref.tmdbId} non appartiene alla riga "${nomeAttuale}".`,
-                });
-              }
-              if (matches.length > 1) {
-                return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Il seme ${ref.tmdbId} esiste in due medium nella riga "${nomeAttuale}": usa la chiave tipizzata (movie:<id> o tv:<id>).`,
-                });
-              }
-              const match = matches[0]!;
-              const ident = match.medium
-                ? chiaveSeme(match.medium, match.tmdbId)
-                : `n:${match.tmdbId}`;
-              if (!extractRefs.some((r) => (r.medium ? chiaveSeme(r.medium, r.tmdbId) : `n:${r.tmdbId}`) === ident)) {
-                extractRefs.push(match);
-              }
-            }
-            if (extractRefs.length >= rowRefs.length) {
-              return textResult({
-                status: "error",
-                code: "richiesta_non_valida",
-                message: `Lascia almeno 1 seme nella riga "${nomeAttuale}".`,
-              });
-            }
-
-            const enrichedRow = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              rowRefs,
-              rowMedium ?? undefined,
-            );
-            semiRiga = enrichedRow;
-            const byIdent = new Map(
-              enrichedRow.map((s) => [
-                s.medium ? chiaveSeme(s.medium, s.tmdbId) : `n:${s.tmdbId}`,
-                s,
-              ]),
-            );
-            semi = extractRefs
-              .map((ref) => {
-                const key = ref.medium
-                  ? chiaveSeme(ref.medium, ref.tmdbId)
-                  : `n:${ref.tmdbId}`;
-                const direct = byIdent.get(key);
-                if (direct) return direct;
-                // Il seme senza medium in payload può essere stato risolto su un medium
-                // dalla verifica: lo si ritrova per tmdbId unico.
-                const byId = enrichedRow.filter((s) => s.tmdbId === ref.tmdbId);
-                return byId.length === 1 ? byId[0] : undefined;
-              })
-              .filter((s): s is FilmProposalSeed => s !== undefined);
-          } else {
-            semi = await enrichProposalSeeds(
-              detail,
-              instanceId,
-              rowRefs,
-              rowMedium ?? undefined,
-            );
-          }
-
-          const payload: FilmProposalPayload = {
-            title: compactProposalTitle(
-              params.tipo,
-              nome,
-              nomeAttuale,
-              params.acceso,
-              posizione,
-            ),
-            tipo: params.tipo,
-            rowId,
-            nomeAttuale,
-            nome,
-            ...(motivo ? { motivo } : {}),
-            ...(params.tipo === "stato" ? { acceso: params.acceso } : {}),
-            ...(posizione !== undefined ? { posizione } : {}),
-            totaleRighe,
-            origine,
-            ...(ordineCorrente.length > 0 ? { ordineCorrente } : {}),
-            semi,
-            ...(semiRiga ? { semiRiga } : {}),
-            ...(aggiungi ? { aggiungi } : {}),
-            ...(togli ? { togli } : {}),
-            ...(profileId ? { profileId } : {}),
-          };
-
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_PROPOSAL_ACTION_TYPE,
-            payload,
-            filmProposalDedupeKey(payload),
-          );
-
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
-            tipo: params.tipo,
-            rowId,
-            nome,
-            countSemi: semi.length,
-            ...(aggiungi ? { countAggiungi: aggiungi.length } : {}),
-            ...(togli ? { countTogli: togli.length } : {}),
-            ...(params.tipo === "stato" ? { acceso: params.acceso } : {}),
-            ...(posizione !== undefined ? { posizione } : {}),
-            summary: `Proposta inviata (${params.tipo}) per "${nomeAttuale}". Nessuna modifica è stata applicata: aspetta la conferma dell'utente.`,
-          });
-        } catch (err) {
-          if (err instanceof MediumAmbiguoError) return mediumAmbiguoResult(err);
-          return errorResult(err);
-        }
-      },
-    },
 
     {
       name: "cataloghi",
@@ -8155,11 +7097,6 @@ export function createTools(
               body,
             ),
           );
-          invalidateTopics({
-            userId: ctx.userId,
-            instanceId,
-            topics: filmCureTopics(profileId ?? null),
-          });
           const stremio = asRecord(res.stremio);
           return {
             status: "ok",
@@ -8182,65 +7119,64 @@ export function createTools(
       name: "rimuovi_item_stremio",
       label: FILM_TOOL_LABELS.rimuovi_item_stremio!,
       description:
-        "Operazione distruttiva: prepara un'anteprima (`DELETE /api/agent/v1/stremio/libreria/:chiave` con `dryRun: true`) e apre una card HITL `confirm` (`film.rimuovi_item_stremio`). NON rimuove subito: alla conferma scrive tombstone (`removed: true`), soft-delete locale ed esclusione dai semi. Aspetta la decisione con `hitl_wait`.",
+        "Rimuove direttamente un item dalla libreria Stremio (`DELETE /api/agent/v1/stremio/libreria/:chiave`): scrive tombstone (`removed: true`), soft-delete locale ed esclusione dai semi. Passa `dryRun: true` per la sola anteprima senza rimuovere. Usalo solo su richiesta esplicita dell'utente.",
       parameters: RemoveStremioItemParamsSchema,
       async execute(
         _toolCallId: string,
         params: Static<typeof RemoveStremioItemParamsSchema>,
       ) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
         const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
         if (!keyCheck.ok) return keyCheck.error;
         const profileId = params.profileId?.trim() || undefined;
-        const motivo = params.motivo?.trim() || undefined;
+        const dryRun = params.dryRun === true;
 
-        try {
-          const previewRes = asRecord(
+        return runCall(async (instanceId) => {
+          const res = asRecord(
             await yaca.removeStremioLibraryItemForInstance(
               instanceId,
               keyCheck.chiave,
               {
-                dryRun: true,
+                dryRun,
                 ...(profileId ? { profileId } : {}),
               },
             ),
           );
-          const anteprima = asRecord(previewRes.anteprima);
-          const name = asString(anteprima.name) ?? asString(anteprima.titolo) ?? undefined;
-          const type = asString(anteprima.type) ?? asString(anteprima.medium) ?? undefined;
 
-          const payload: FilmRemoveStremioItemPayload = {
-            title: name ? `Rimuovi "${name}"` : `Rimuovi ${keyCheck.chiave}`,
-            chiave: keyCheck.chiave,
-            ...(name ? { name } : {}),
-            ...(type ? { type } : {}),
-            ...(motivo ? { motivo } : {}),
-            ...(profileId ? { profileId } : {}),
-            azione: "Tombstone su Stremio (removed: true), soft-delete locale ed esclusione dai semi",
-          };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_REMOVE_STREMIO_ITEM_ACTION_TYPE,
-            payload,
-            filmRemoveStremioItemDedupeKey(payload),
-          );
-
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
-            chiave: keyCheck.chiave,
-            anteprima: {
+          if (dryRun) {
+            const anteprima = asRecord(res.anteprima);
+            const name = asString(anteprima.name) ?? asString(anteprima.titolo) ?? undefined;
+            const type = asString(anteprima.type) ?? asString(anteprima.medium) ?? undefined;
+            return {
+              status: "preview",
+              dryRun: true,
               chiave: keyCheck.chiave,
-              ...(name ? { name } : {}),
-              ...(type ? { type } : {}),
-              azione: payload.azione,
-            },
-            summary: `Card di conferma inviata per rimuovere "${name ?? keyCheck.chiave}" dalla libreria Stremio. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+              anteprima: {
+                chiave: keyCheck.chiave,
+                ...(name ? { name } : {}),
+                ...(type ? { type } : {}),
+                azione:
+                  "Tombstone su Stremio (removed: true), soft-delete locale ed esclusione dai semi",
+              },
+              message: `Anteprima rimozione per "${name ?? keyCheck.chiave}": nessuna modifica eseguita.`,
+            };
+          }
+
+          const rawSnap = res.snapshot;
+          const snapshot =
+            typeof rawSnap === "string"
+              ? rawSnap
+              : rawSnap && typeof rawSnap === "object"
+                ? (asString(asRecord(rawSnap).id) ?? asString(asRecord(rawSnap)._id))
+                : null;
+          return {
+            status: "ok",
+            dryRun: false,
+            chiave: keyCheck.chiave,
+            rimosso: true,
+            snapshot,
+            message: `Item "${keyCheck.chiave}" rimosso dalla libreria Stremio (tombstone) e dai semi del profilo.`,
+          };
+        });
       },
     },
 
@@ -8248,38 +7184,35 @@ export function createTools(
       name: "ripara_libreria_stremio",
       label: FILM_TOOL_LABELS.ripara_libreria_stremio!,
       description:
-        "Ripara date mancanti/corrotte, tombstone senza date e campi `state`/`duration` incoerenti nella libreria Stremio (`POST /api/agent/v1/stremio/libreria/ripara`). Default `dryRun: true` (sola anteprima). Con `dryRun: false` esegue prima `dryRun`, e se ci sono item riparabili apre una card HITL `confirm` (`film.ripara_libreria_stremio`): aspetta con `hitl_wait`.",
+        "Ripara date mancanti/corrotte, tombstone senza date e campi `state`/`duration` incoerenti nella libreria Stremio (`POST /api/agent/v1/stremio/libreria/ripara`). Default: esegue subito (`dryRun: false`; YACA salva prima uno snapshot). Passa `dryRun: true` per la sola anteprima senza scrivere.",
       parameters: RepairStremioLibraryParamsSchema,
       async execute(
         _toolCallId: string,
         params: Static<typeof RepairStremioLibraryParamsSchema>,
       ) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
-        const dryRun = params.dryRun !== false;
-        const motivo = params.motivo?.trim() || undefined;
+        const dryRun = params.dryRun === true;
 
-        try {
-          const preview = asRecord(
+        return runCall(async (instanceId) => {
+          const res = asRecord(
             await yaca.repairStremioLibraryForInstance(instanceId, {
-              dryRun: true,
+              dryRun,
             }),
           );
-          const { modifiche, troncato } = sanitizeStremioRepairChanges(preview.modifiche);
+          const { modifiche, troncato } = sanitizeStremioRepairChanges(res.modifiche);
           const riparabili =
-            typeof preview.riparabili === "number" && Number.isFinite(preview.riparabili)
-              ? preview.riparabili
+            typeof res.riparabili === "number" && Number.isFinite(res.riparabili)
+              ? res.riparabili
               : modifiche.length;
           const nonRiparabili =
-            typeof preview.nonRiparabili === "number" &&
-            Number.isFinite(preview.nonRiparabili)
-              ? preview.nonRiparabili
-              : Array.isArray(preview.nonRiparabili)
-                ? preview.nonRiparabili.length
+            typeof res.nonRiparabili === "number" &&
+            Number.isFinite(res.nonRiparabili)
+              ? res.nonRiparabili
+              : Array.isArray(res.nonRiparabili)
+                ? res.nonRiparabili.length
                 : 0;
 
           if (dryRun) {
-            return textResult({
+            return {
               status: "preview",
               dryRun: true,
               riparabili,
@@ -8289,48 +7222,36 @@ export function createTools(
               message:
                 riparabili === 0
                   ? "Nessun item da riparare nella libreria Stremio."
-                  : `Anteprima: ${riparabili} item riparabili (${nonRiparabili} non riparabili). Per applicare le modifiche richiama con \`dryRun: false\` per chiedere conferma tramite card.`,
-            });
+                  : `Anteprima: ${riparabili} item riparabili (${nonRiparabili} non riparabili).`,
+            };
           }
 
-          if (riparabili === 0) {
-            return textResult({
-              status: "ok",
-              changed: false,
-              riparabili: 0,
-              nonRiparabili,
-              modifiche: [],
-              message: "Nessun item da riparare nella libreria Stremio: nessuno snapshot creato.",
-            });
-          }
-
-          const payload: FilmRepairStremioLibraryPayload = {
-            title: `Ripara libreria Stremio (${riparabili} item)`,
+          const riparati =
+            typeof res.riparati === "number" && Number.isFinite(res.riparati)
+              ? res.riparati
+              : riparabili;
+          const rawSnap = res.snapshot;
+          const snapshot =
+            typeof rawSnap === "string"
+              ? rawSnap
+              : rawSnap && typeof rawSnap === "object"
+                ? (asString(asRecord(rawSnap).id) ?? asString(asRecord(rawSnap)._id))
+                : null;
+          return {
+            status: "ok",
+            dryRun: false,
             riparabili,
+            riparati,
             nonRiparabili,
             modifiche,
             troncato,
-            ...(motivo ? { motivo } : {}),
+            snapshot,
+            message:
+              riparati === 0
+                ? "Nessun item da riparare nella libreria Stremio."
+                : `Libreria Stremio riparata: ${riparati} item aggiornati.`,
           };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_REPAIR_STREMIO_LIBRARY_ACTION_TYPE,
-            payload,
-            filmRepairStremioLibraryDedupeKey(payload),
-          );
-
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
-            riparabili,
-            nonRiparabili,
-            modifiche,
-            troncato,
-            summary: `Card di conferma inviata per riparare ${riparabili} item della libreria Stremio. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+        });
       },
     },
 
@@ -8384,14 +7305,12 @@ export function createTools(
       name: "ripristina_libreria_stremio",
       label: FILM_TOOL_LABELS.ripristina_libreria_stremio!,
       description:
-        "Operazione distruttiva: propone una card HITL `confirm` (`film.ripristina_libreria_stremio`) per ripristinare la libreria Stremio a uno snapshot esistente (`POST /api/agent/v1/stremio/libreria/snapshot/:id/ripristina`). Rimette gli item dello snapshot e mette a tombstone quelli aggiunti dopo. Aspetta la decisione con `hitl_wait`.",
+        "Ripristina direttamente la libreria Stremio a uno snapshot esistente (`POST /api/agent/v1/stremio/libreria/snapshot/:id/ripristina`). Rimette gli item dello snapshot e mette a tombstone quelli aggiunti dopo. Usalo solo su richiesta esplicita dell'utente.",
       parameters: RestoreStremioLibraryParamsSchema,
       async execute(
         _toolCallId: string,
         params: Static<typeof RestoreStremioLibraryParamsSchema>,
       ) {
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
         const snapshotId = params.snapshotId.trim();
         if (!snapshotId) {
           return textResult({
@@ -8400,63 +7319,29 @@ export function createTools(
             message: "Indica `snapshotId` dello snapshot da ripristinare.",
           });
         }
-        const motivo = params.motivo?.trim() || undefined;
 
-        try {
-          const listRes = await yaca.listStremioLibrarySnapshotsForInstance(instanceId, 50);
-          const rawList = Array.isArray(listRes)
-            ? listRes
-            : Array.isArray(asRecord(listRes).snapshots)
-              ? (asRecord(listRes).snapshots as unknown[])
-              : [];
-          const found = rawList
-            .map(asRecord)
-            .find((entry) => entry.id === snapshotId || entry._id === snapshotId);
-          if (rawList.length > 0 && !found) {
-            return textResult({
-              status: "error",
-              code: "non_trovato",
-              httpStatus: 404,
-              message: `Snapshot libreria Stremio non trovato: ${snapshotId}.`,
-            });
-          }
-          const causa = found ? asString(found.causa) ?? undefined : undefined;
-          const creatoIl = found ? asString(found.creatoIl) ?? undefined : undefined;
-          const riepilogo = found ? asRecord(found.riepilogo) : {};
-          const totaleItems =
-            typeof riepilogo.totale === "number" && Number.isFinite(riepilogo.totale)
-              ? riepilogo.totale
-              : typeof riepilogo.items === "number" && Number.isFinite(riepilogo.items)
-                ? riepilogo.items
-                : undefined;
-
-          const payload: FilmRestoreStremioLibraryPayload = {
-            title: `Ripristina snapshot ${snapshotId}`,
-            snapshotId,
-            ...(causa ? { causa } : {}),
-            ...(creatoIl ? { creatoIl } : {}),
-            ...(totaleItems !== undefined ? { totaleItems } : {}),
-            ...(motivo ? { motivo } : {}),
-          };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_RESTORE_STREMIO_LIBRARY_ACTION_TYPE,
-            payload,
-            filmRestoreStremioLibraryDedupeKey(payload),
+        return runCall(async (instanceId) => {
+          const res = asRecord(
+            await yaca.restoreStremioLibrarySnapshotForInstance(
+              instanceId,
+              snapshotId,
+            ),
           );
-
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
+          const rawSnap = res.snapshot;
+          const snapshot =
+            typeof rawSnap === "string"
+              ? rawSnap
+              : rawSnap && typeof rawSnap === "object"
+                ? (asString(asRecord(rawSnap).id) ?? asString(asRecord(rawSnap)._id))
+                : null;
+          return {
+            status: "ok",
             snapshotId,
-            ...(causa ? { causa } : {}),
-            ...(creatoIl ? { creatoIl } : {}),
-            ...(totaleItems !== undefined ? { totaleItems } : {}),
-            summary: `Card di conferma inviata per ripristinare la libreria Stremio allo snapshot ${snapshotId}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+            ripristinato: true,
+            snapshot,
+            message: `Libreria Stremio ripristinata allo snapshot ${snapshotId}.`,
+          };
+        });
       },
     },
 
@@ -8464,7 +7349,7 @@ export function createTools(
       name: "gestisci_addon_stremio",
       label: FILM_TOOL_LABELS.gestisci_addon_stremio!,
       description:
-        "Propone una card di conferma HITL (`confirm`, `film.addon_stremio`) per modificare la collezione addon Stremio: `abilita`, `disabilita`, `riordina`, `rimuovi`, `aggiorna`, `installa` (YACA o URL esterna validata con `dryRun`) o `collezione-ripara`. NON scrive mai direttamente: mostra anteprima sanificata prima→dopo (mai URL/token) e aspetta la decisione dell'utente con `hitl_wait`.",
+        "Esegue direttamente una modifica sulla collezione addon Stremio: `abilita`, `disabilita`, `riordina`, `rimuovi`, `aggiorna`, `installa` (YACA o URL esterna) o `collezione-ripara`. Passa `dryRun: true` per anteprima sanificata senza scrivere e `force: true` solo se l'utente autorizza il superamento dello shrink guard su `rimuovi`. Non espone mai URL o token nelle risposte.",
       parameters: ManageStremioAddonParamsSchema,
       async execute(
         _toolCallId: string,
@@ -8476,142 +7361,170 @@ export function createTools(
         const { azione } = params;
         const addonId = params.id?.trim() || "";
         const rawUrl = params.url?.trim() || "";
-        const motivo = params.motivo?.trim()
-          ? sanitizeAddonMessage(params.motivo.trim()).slice(0, 280)
-          : undefined;
+        const dryRun = params.dryRun === true;
+        const force = params.force === true;
 
         try {
           if (azione === "installa") {
-            let payload: FilmStremioAddonPayload;
             if (rawUrl) {
-              const dryRes = asRecord(
+              const res = asRecord(
                 await yaca.requestForInstance(
                   instanceId,
                   "/api/agent/v1/stremio/addon/installa",
                   {
                     method: "POST",
-                    body: JSON.stringify({ url: rawUrl, dryRun: true }),
+                    body: JSON.stringify(dryRun ? { url: rawUrl, dryRun: true } : { url: rawUrl }),
                   },
                 ),
               );
-              const anteprima = asRecord(dryRes.anteprima);
-              const previewId = asString(anteprima.id) ?? (addonId || "addon");
-              const previewNome = asString(anteprima.nome) ?? previewId;
-              const previewVersione = asString(anteprima.versione);
-              const previewHost = sanitizeAddonHost(anteprima.host);
+              const anteprima = asRecord(res.anteprima);
+              const snap = sanitizeSnapshotItem(res.snapshot);
+              const resolvedId =
+                asString(res.id) ?? asString(anteprima.id) ?? (addonId || "addon");
+              const resolvedNome =
+                asString(res.nome) ?? asString(anteprima.nome) ?? resolvedId;
+              const versione = asString(res.versione) ?? asString(anteprima.versione);
+              const host = sanitizeAddonHost(res.host ?? anteprima.host);
               const giaInstallato = anteprima.giaInstallato === true;
-              const azioneInstallazione =
-                anteprima.azione === "aggiorna" || giaInstallato
-                  ? "aggiorna"
-                  : "installa";
-              // L'URL resta solo in memoria lato server dietro un riferimento opaco.
-              const richiestaId = storePendingAddonInstallUrl(instanceId, rawUrl);
-              payload = {
-                title: giaInstallato
-                  ? `Aggiorna addon "${previewNome}"`
-                  : `Installa addon "${previewNome}"`,
-                azione: "installa",
-                addonId: previewId,
-                nome: previewNome,
-                host: previewHost,
-                versioneNuova: previewVersione,
-                giaInstallato,
-                azioneInstallazione,
-                richiestaId,
-                ...(motivo ? { motivo } : {}),
-              };
-            } else {
-              if (addonId && addonId !== YACA_STREMIO_ADDON_ID) {
+              const azioneEffettiva =
+                asString(res.azione) ??
+                asString(anteprima.azione) ??
+                (giaInstallato ? "aggiorna" : "installa");
+              if (dryRun) {
                 return textResult({
-                  status: "error",
-                  code: "richiesta_non_valida",
-                  message: `Per installare un addon esterno serve \`url\`; senza \`url\` è supportato solo YACA (\`${YACA_STREMIO_ADDON_ID}\`).`,
+                  status: "preview",
+                  dryRun: true,
+                  azione: "installa",
+                  addonId: resolvedId,
+                  nome: resolvedNome,
+                  host,
+                  versioneNuova: versione,
+                  giaInstallato,
+                  azioneInstallazione: azioneEffettiva,
+                  message: `Anteprima: pronto per ${giaInstallato ? "aggiornare" : "installare"} "${resolvedNome}".`,
                 });
               }
-              let yacaStatus: ReturnType<typeof sanitizeAddonListResponse>["yaca"] = null;
-              let totaleAddon: number | undefined;
-              try {
-                const list = sanitizeAddonListResponse(
-                  await yaca.requestForInstance(
-                    instanceId,
-                    "/api/agent/v1/stremio/addon",
-                    { method: "GET" },
-                  ),
-                );
-                yacaStatus = list.yaca;
-                totaleAddon = list.addon.length;
-              } catch {
-                // La card può comunque essere proposta usando l'id noto di YACA.
-              }
-              const giaInstallato = yacaStatus?.installato === true;
-              payload = {
-                title: giaInstallato
-                  ? "Aggiorna addon YACA"
-                  : "Installa addon YACA",
+              return textResult({
+                status: "ok",
                 azione: "installa",
-                addonId: YACA_STREMIO_ADDON_ID,
-                nome: "YACA",
-                versione: yacaStatus?.versioneInstallata ?? null,
-                versioneNuova: yacaStatus?.versioneUltima ?? null,
-                giaInstallato,
-                azioneInstallazione: giaInstallato ? "aggiorna" : "installa",
-                ...(totaleAddon !== undefined ? { totaleAddon } : {}),
-                ...(motivo ? { motivo } : {}),
-              };
+                addonId: resolvedId,
+                nome: resolvedNome,
+                host,
+                versioneNuova: versione,
+                azioneInstallazione: azioneEffettiva,
+                snapshotId: snap?.id ?? null,
+                snapshotCausa: snap?.causa ?? null,
+                message: `${azioneEffettiva === "aggiorna" || azioneEffettiva === "aggiornato" ? "Addon aggiornato" : "Addon installato"}: "${resolvedNome}"${versione ? ` (v${versione})` : ""}${snap ? ` (snapshot: ${snap.id})` : ""}.`,
+              });
             }
 
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_STREMIO_ADDON_ACTION_TYPE,
-              payload,
-              filmStremioAddonDedupeKey(payload),
+            if (addonId && addonId !== YACA_STREMIO_ADDON_ID) {
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Per installare un addon esterno serve \`url\`; senza \`url\` è supportato solo YACA (\`${YACA_STREMIO_ADDON_ID}\`).`,
+              });
+            }
+            const targetId = addonId || YACA_STREMIO_ADDON_ID;
+            if (dryRun) {
+              const list = sanitizeAddonListResponse(
+                await yaca.requestForInstance(
+                  instanceId,
+                  "/api/agent/v1/stremio/addon",
+                  { method: "GET" },
+                ),
+              );
+              const giaInstallato = list.yaca?.installato === true;
+              return textResult({
+                status: "preview",
+                dryRun: true,
+                azione: "installa",
+                addonId: targetId,
+                nome: "YACA",
+                versione: list.yaca?.versioneInstallata ?? null,
+                versioneNuova: list.yaca?.versioneUltima ?? null,
+                giaInstallato,
+                azioneInstallazione: giaInstallato ? "aggiorna" : "installa",
+                message: `Anteprima: pronto per ${giaInstallato ? "aggiornare" : "installare"} YACA.`,
+              });
+            }
+            const res = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                "/api/agent/v1/stremio/addon/installa",
+                {
+                  method: "POST",
+                  body: JSON.stringify({ id: targetId }),
+                },
+              ),
             );
+            const snap = sanitizeSnapshotItem(res.snapshot);
+            const anteprima = asRecord(res.anteprima);
+            const resolvedId =
+              asString(res.id) ?? asString(anteprima.id) ?? targetId;
+            const resolvedNome =
+              asString(res.nome) ?? asString(anteprima.nome) ?? "YACA";
+            const versioneNuova =
+              asString(res.versione) ?? asString(anteprima.versione) ?? null;
+            const versionePrecedente = asString(res.versionePrecedente) ?? null;
+            const azioneEffettiva =
+              asString(res.azione) ?? asString(anteprima.azione) ?? "installa";
+            const isUpdate =
+              azioneEffettiva === "aggiorna" || azioneEffettiva === "aggiornato";
             return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
+              status: "ok",
               azione: "installa",
-              addonId: payload.addonId,
-              nome: payload.nome,
-              host: payload.host ?? null,
-              versione: payload.versione ?? null,
-              versioneNuova: payload.versioneNuova ?? null,
-              giaInstallato: payload.giaInstallato === true,
-              azioneInstallazione: payload.azioneInstallazione,
-              summary: `Card di conferma inviata per ${payload.giaInstallato ? "aggiornare" : "installare"} "${payload.nome}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+              addonId: resolvedId,
+              nome: resolvedNome,
+              versionePrecedente,
+              versioneNuova,
+              snapshotId: snap?.id ?? null,
+              snapshotCausa: snap?.causa ?? null,
+              message: `${isUpdate ? "Addon aggiornato" : "Addon installato"}: "${resolvedNome}"${versioneNuova ? ` (v${versioneNuova})` : ""}${snap ? ` (snapshot: ${snap.id})` : ""}.`,
             });
           }
 
           if (azione === "collezione-ripara") {
-            const list = sanitizeAddonListResponse(
+            if (dryRun) {
+              const list = sanitizeAddonListResponse(
+                await yaca.requestForInstance(
+                  instanceId,
+                  "/api/agent/v1/stremio/addon",
+                  { method: "GET" },
+                ),
+              );
+              return textResult({
+                status: "preview",
+                dryRun: true,
+                azione: "collezione-ripara",
+                collezioneCorrotta: list.collezioneCorrotta,
+                totaleAddon: list.addon.length,
+                totaleDopo: 0,
+                message: "Anteprima riparazione collezione addon (reset a vuota dopo snapshot).",
+              });
+            }
+            const res = asRecord(
               await yaca.requestForInstance(
                 instanceId,
-                "/api/agent/v1/stremio/addon",
-                { method: "GET" },
+                "/api/agent/v1/stremio/addon/collezione-ripara",
+                {
+                  method: "POST",
+                  body: JSON.stringify({ conferma: true }),
+                },
               ),
             );
-            const payload: FilmStremioAddonPayload = {
-              title: "Ripara collezione addon Stremio",
-              azione: "collezione-ripara",
-              totaleAddon: list.addon.length,
-              totaleDopo: 0,
-              collezioneCorrotta: list.collezioneCorrotta,
-              ...(motivo ? { motivo } : {}),
-            };
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_STREMIO_ADDON_ACTION_TYPE,
-              payload,
-              filmStremioAddonDedupeKey(payload),
-            );
+            const snap = sanitizeSnapshotItem(res.snapshot);
+            const totale =
+              typeof res.totale === "number" && Number.isFinite(res.totale)
+                ? res.totale
+                : 0;
             return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
+              status: "ok",
               azione: "collezione-ripara",
-              collezioneCorrotta: list.collezioneCorrotta,
-              totaleAddon: list.addon.length,
-              totaleDopo: 0,
-              summary:
-                "Card di conferma inviata per riparare la collezione addon corrotta (reset a vuota dopo snapshot). Aspetta la decisione dell'utente con `hitl_wait`.",
+              totaleDopo: totale,
+              snapshotId: snap?.id ?? null,
+              snapshotCausa: snap?.causa ?? null,
+              message: `Collezione addon riparata (totale attuale: ${totale})${snap ? ` (snapshot: ${snap.id})` : ""}.`,
             });
           }
 
@@ -8652,35 +7565,40 @@ export function createTools(
                 message: `L'addon "${target.nome}" è già ${abilitatoDopo ? "abilitato" : "disabilitato"}.`,
               });
             }
-            const payload: FilmStremioAddonPayload = {
-              title: `${abilitatoDopo ? "Abilita" : "Disabilita"} addon "${target.nome}"`,
-              azione,
-              addonId: target.id,
-              nome: target.nome,
-              host: target.host,
-              versione: target.versione,
-              haConfig: target.haConfig,
-              abilitatoPrima: target.abilitato,
-              abilitatoDopo,
-              ordinePrima: target.ordine,
-              totaleAddon: list.addon.length,
-              ...(motivo ? { motivo } : {}),
-            };
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_STREMIO_ADDON_ACTION_TYPE,
-              payload,
-              filmStremioAddonDedupeKey(payload),
+            if (dryRun) {
+              return textResult({
+                status: "preview",
+                dryRun: true,
+                azione,
+                addonId: target.id,
+                nome: target.nome,
+                abilitatoPrima: target.abilitato,
+                abilitatoDopo,
+                message: `Anteprima: pronto per ${abilitatoDopo ? "abilitare" : "disabilitare"} "${target.nome}".`,
+              });
+            }
+            const res = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                `/api/agent/v1/stremio/addon/${encodeURIComponent(target.id)}`,
+                {
+                  method: "PATCH",
+                  body: JSON.stringify({ abilitato: abilitatoDopo }),
+                },
+              ),
             );
+            const clean = sanitizeAddonListResponse({ addon: res.addon ? [res.addon] : [] }).addon[0];
+            const snap = sanitizeSnapshotItem(res.snapshot);
             return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
+              status: "ok",
               azione,
-              addonId: target.id,
-              nome: target.nome,
-              abilitatoPrima: target.abilitato,
-              abilitatoDopo,
-              summary: `Card di conferma inviata per ${abilitatoDopo ? "abilitare" : "disabilitare"} "${target.nome}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+              addonId: clean?.id ?? target.id,
+              nome: clean?.nome ?? target.nome,
+              abilitato: clean?.abilitato ?? abilitatoDopo,
+              ordine: clean?.ordine ?? target.ordine,
+              snapshotId: snap?.id ?? null,
+              snapshotCausa: snap?.causa ?? null,
+              message: `Addon "${clean?.nome ?? target.nome}" ${abilitatoDopo ? "abilitato" : "disabilitato"}${snap ? ` (snapshot: ${snap.id})` : ""}.`,
             });
           }
 
@@ -8707,35 +7625,41 @@ export function createTools(
                 message: `L'addon "${target.nome}" è già in posizione ${target.ordine + 1}.`,
               });
             }
-            const payload: FilmStremioAddonPayload = {
-              title: `Riordina addon "${target.nome}"`,
-              azione: "riordina",
-              addonId: target.id,
-              nome: target.nome,
-              host: target.host,
-              versione: target.versione,
-              haConfig: target.haConfig,
-              ordinePrima: target.ordine,
-              ordineNuovo: params.ordine,
-              totaleAddon: list.addon.length,
-              ...(motivo ? { motivo } : {}),
-            };
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_STREMIO_ADDON_ACTION_TYPE,
-              payload,
-              filmStremioAddonDedupeKey(payload),
+            if (dryRun) {
+              return textResult({
+                status: "preview",
+                dryRun: true,
+                azione: "riordina",
+                addonId: target.id,
+                nome: target.nome,
+                ordinePrima: target.ordine,
+                ordineNuovo: params.ordine,
+                totaleAddon: list.addon.length,
+                message: `Anteprima: pronto per spostare "${target.nome}" dalla posizione ${target.ordine + 1} alla ${params.ordine + 1}.`,
+              });
+            }
+            const res = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                `/api/agent/v1/stremio/addon/${encodeURIComponent(target.id)}`,
+                {
+                  method: "PATCH",
+                  body: JSON.stringify({ ordine: params.ordine }),
+                },
+              ),
             );
+            const clean = sanitizeAddonListResponse({ addon: res.addon ? [res.addon] : [] }).addon[0];
+            const snap = sanitizeSnapshotItem(res.snapshot);
+            const ordineFinale = clean?.ordine ?? params.ordine;
             return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
+              status: "ok",
               azione: "riordina",
-              addonId: target.id,
-              nome: target.nome,
-              ordinePrima: target.ordine,
-              ordineNuovo: params.ordine,
-              totaleAddon: list.addon.length,
-              summary: `Card di conferma inviata per spostare "${target.nome}" dalla posizione ${target.ordine + 1} alla ${params.ordine + 1}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+              addonId: clean?.id ?? target.id,
+              nome: clean?.nome ?? target.nome,
+              ordine: ordineFinale,
+              snapshotId: snap?.id ?? null,
+              snapshotCausa: snap?.causa ?? null,
+              message: `Addon "${clean?.nome ?? target.nome}" spostato in posizione ${ordineFinale + 1}${snap ? ` (snapshot: ${snap.id})` : ""}.`,
             });
           }
 
@@ -8743,91 +7667,115 @@ export function createTools(
             const totalePrima = list.addon.length;
             const totaleDopo = Math.max(0, totalePrima - 1);
             const shrinkGuardRichiesto = violaShrinkGuard(totalePrima, totaleDopo);
-            const force = params.force === true;
-            const payload: FilmStremioAddonPayload = {
-              title: `Rimuovi addon "${target.nome}"`,
-              azione: "rimuovi",
-              addonId: target.id,
-              nome: target.nome,
-              host: target.host,
-              versione: target.versione,
-              haConfig: target.haConfig,
-              ordinePrima: target.ordine,
-              totaleAddon: totalePrima,
-              totaleDopo,
-              force,
-              shrinkGuardRichiesto,
-              ...(motivo ? { motivo } : {}),
-            };
-            const { action, deduplicated } = proposeFilmAction(
-              FILM_STREMIO_ADDON_ACTION_TYPE,
-              payload,
-              filmStremioAddonDedupeKey(payload),
+            if (dryRun) {
+              return textResult({
+                status: "preview",
+                dryRun: true,
+                azione: "rimuovi",
+                addonId: target.id,
+                nome: target.nome,
+                totalePrima,
+                totaleDopo,
+                force,
+                shrinkGuardRichiesto,
+                message: `Anteprima: pronto per rimuovere "${target.nome}" (${totalePrima} → ${totaleDopo})${shrinkGuardRichiesto && !force ? " — attenzione: scatterà lo shrink guard YACA" : ""}.`,
+              });
+            }
+            const body: Record<string, unknown> = {};
+            if (force) body.force = true;
+            const res = asRecord(
+              await yaca.requestForInstance(
+                instanceId,
+                `/api/agent/v1/stremio/addon/${encodeURIComponent(target.id)}`,
+                {
+                  method: "DELETE",
+                  body: JSON.stringify(body),
+                },
+              ),
             );
+            const snap = sanitizeSnapshotItem(res.snapshot);
+            const rimosso = asString(res.rimosso) ?? target.id;
+            const resPrima =
+              typeof res.totalePrima === "number" && Number.isFinite(res.totalePrima)
+                ? res.totalePrima
+                : totalePrima;
+            const resDopo =
+              typeof res.totaleDopo === "number" && Number.isFinite(res.totaleDopo)
+                ? res.totaleDopo
+                : totaleDopo;
             return textResult({
-              status: "pending_user_confirmation",
-              createdActionId: action.id,
-              deduplicated,
+              status: "ok",
               azione: "rimuovi",
-              addonId: target.id,
+              addonId: rimosso,
               nome: target.nome,
-              totalePrima,
-              totaleDopo,
-              force,
-              shrinkGuardRichiesto,
-              summary: `Card di conferma inviata per rimuovere "${target.nome}" (${totalePrima} → ${totaleDopo})${shrinkGuardRichiesto && !force ? " — attenzione: scatterà lo shrink guard YACA" : ""}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+              rimosso,
+              totalePrima: resPrima,
+              totaleDopo: resDopo,
+              snapshotId: snap?.id ?? null,
+              snapshotCausa: snap?.causa ?? null,
+              message: `Addon "${target.nome}" rimosso (${resPrima} → ${resDopo})${snap ? ` (snapshot: ${snap.id})` : ""}.`,
             });
           }
 
           // `azione === "aggiorna"`
-          let versioneNuova: string | null = null;
-          try {
-            const salute = asRecord(
-              await yaca.requestForInstance(
-                instanceId,
-                "/api/agent/v1/stremio/addon/salute",
-                { method: "GET" },
-              ),
-            );
-            const rawHealth = Array.isArray(salute.addon) ? salute.addon : [];
-            const match = rawHealth
-              .map((entry, idx) => sanitizeAddonHealthItem(entry, idx))
-              .find((entry) => entry?.id === target.id);
-            if (match?.ok) {
-              versioneNuova = match.versioneRemota;
+          if (dryRun) {
+            let versioneNuova: string | null = null;
+            try {
+              const salute = asRecord(
+                await yaca.requestForInstance(
+                  instanceId,
+                  "/api/agent/v1/stremio/addon/salute",
+                  { method: "GET" },
+                ),
+              );
+              const rawHealth = Array.isArray(salute.addon) ? salute.addon : [];
+              const match = rawHealth
+                .map((entry, idx) => sanitizeAddonHealthItem(entry, idx))
+                .find((entry) => entry?.id === target.id);
+              if (match?.ok) {
+                versioneNuova = match.versioneRemota;
+              }
+            } catch {
+              // Il controllo salute è best-effort per l'anteprima versione.
             }
-          } catch {
-            // Il controllo salute è best-effort per l'anteprima versione.
+            return textResult({
+              status: "preview",
+              dryRun: true,
+              azione: "aggiorna",
+              addonId: target.id,
+              nome: target.nome,
+              versione: target.versione,
+              versioneNuova,
+              message: `Anteprima: pronto per aggiornare "${target.nome}"${versioneNuova ? ` (→ v${versioneNuova})` : ""}.`,
+            });
           }
 
-          const payload: FilmStremioAddonPayload = {
-            title: `Aggiorna addon "${target.nome}"`,
-            azione: "aggiorna",
-            addonId: target.id,
-            nome: target.nome,
-            host: target.host,
-            versione: target.versione,
-            versioneNuova,
-            haConfig: target.haConfig,
-            ordinePrima: target.ordine,
-            totaleAddon: list.addon.length,
-            ...(motivo ? { motivo } : {}),
-          };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_STREMIO_ADDON_ACTION_TYPE,
-            payload,
-            filmStremioAddonDedupeKey(payload),
+          const res = asRecord(
+            await yaca.requestForInstance(
+              instanceId,
+              `/api/agent/v1/stremio/addon/${encodeURIComponent(target.id)}/aggiorna`,
+              { method: "POST" },
+            ),
           );
+          const snap = sanitizeSnapshotItem(res.snapshot);
+          const daVersione = asString(res.daVersione) ?? target.versione ?? null;
+          const aVersione = asString(res.aVersione) ?? null;
+          const versionText =
+            daVersione && aVersione
+              ? ` (${daVersione} → ${aVersione})`
+              : aVersione
+                ? ` (v${aVersione})`
+                : "";
           return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
+            status: "ok",
             azione: "aggiorna",
-            addonId: target.id,
+            addonId: asString(res.id) ?? target.id,
             nome: target.nome,
-            versione: target.versione,
-            versioneNuova,
-            summary: `Card di conferma inviata per aggiornare "${target.nome}"${versioneNuova ? ` (→ v${versioneNuova})` : ""}. Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            versionePrecedente: daVersione,
+            versioneNuova: aVersione,
+            snapshotId: snap?.id ?? null,
+            snapshotCausa: snap?.causa ?? null,
+            message: `Addon "${target.nome}" aggiornato${versionText}${snap ? ` (snapshot: ${snap.id})` : ""}.`,
           });
         } catch (err) {
           return errorResult(
@@ -8911,7 +7859,7 @@ export function createTools(
       name: "ripristina_addon_stremio",
       label: FILM_TOOL_LABELS.ripristina_addon_stremio!,
       description:
-        "Propone una card di conferma HITL (`confirm`, `film.addon_stremio` con `azione: \"ripristina\"`) per ripristinare uno snapshot della collezione addon Stremio. NON ripristina direttamente: YACA crea comunque uno snapshot `pre-ripristino` alla conferma. Aspetta la decisione dell'utente con `hitl_wait`.",
+        "Ripristina direttamente uno snapshot della collezione addon Stremio (`POST /api/agent/v1/stremio/addon/snapshot/:id/ripristina`). YACA salva comunque uno snapshot `pre-ripristino`. Usalo solo su richiesta esplicita dell'utente.",
       parameters: RestoreStremioAddonParamsSchema,
       async execute(
         _toolCallId: string,
@@ -8927,74 +7875,28 @@ export function createTools(
             message: "Indica `snapshotId` dello snapshot addon da ripristinare.",
           });
         }
-        const motivo = params.motivo?.trim()
-          ? sanitizeAddonMessage(params.motivo.trim()).slice(0, 280)
-          : undefined;
 
         try {
-          const rawSnapshots = await yaca.requestForInstance(
-            instanceId,
-            "/api/agent/v1/stremio/addon/snapshot?limit=50",
-            { method: "GET" },
+          const res = asRecord(
+            await yaca.requestForInstance(
+              instanceId,
+              `/api/agent/v1/stremio/addon/snapshot/${encodeURIComponent(snapshotId)}/ripristina`,
+              { method: "POST" },
+            ),
           );
-          const list = (
-            Array.isArray(rawSnapshots)
-              ? rawSnapshots
-              : Array.isArray(asRecord(rawSnapshots).snapshots)
-                ? (asRecord(rawSnapshots).snapshots as unknown[])
-                : []
-          )
-            .map((entry) => sanitizeSnapshotItem(entry))
-            .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-          const target = list.find((s) => s.id === snapshotId);
-          if (!target) {
-            return textResult({
-              status: "error",
-              code: "non_trovato",
-              httpStatus: 404,
-              message: `Snapshot addon non trovato: ${snapshotId}.`,
-            });
-          }
-
-          let totaleAddon: number | undefined;
-          try {
-            const current = sanitizeAddonListResponse(
-              await yaca.requestForInstance(
-                instanceId,
-                "/api/agent/v1/stremio/addon",
-                { method: "GET" },
-              ),
-            );
-            totaleAddon = current.addon.length;
-          } catch {
-            // Se la collezione corrente non è leggibile, la card mostra comunque i dati dello snapshot.
-          }
-
-          const payload: FilmStremioAddonPayload = {
-            title: `Ripristina snapshot addon "${target.id}"`,
-            azione: "ripristina",
-            snapshotId: target.id,
-            snapshotCausa: target.causa,
-            snapshotCreatoIl: target.creatoIl,
-            snapshotTotale: target.riepilogo?.totale ?? null,
-            ...(totaleAddon !== undefined ? { totaleAddon } : {}),
-            ...(motivo ? { motivo } : {}),
-          };
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_STREMIO_ADDON_ACTION_TYPE,
-            payload,
-            filmStremioAddonDedupeKey(payload),
-          );
+          const restoredId = asString(res.ripristinato) ?? snapshotId;
+          const rawAddonList = Array.isArray(res.addon) ? res.addon : [];
+          const totale =
+            typeof res.totale === "number" && Number.isFinite(res.totale)
+              ? res.totale
+              : rawAddonList.length;
           return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
+            status: "ok",
             azione: "ripristina",
-            snapshotId: target.id,
-            snapshotCausa: target.causa,
-            snapshotTotale: target.riepilogo?.totale ?? null,
-            ...(totaleAddon !== undefined ? { totaleAddon } : {}),
-            summary: `Card di conferma inviata per ripristinare lo snapshot "${target.id}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
+            snapshotId: restoredId,
+            ripristinato: restoredId,
+            totaleDopo: totale,
+            message: `Snapshot "${restoredId}" ripristinato (${totale} addon nella collezione; creato snapshot pre-ripristino).`,
           });
         } catch (err) {
           return errorResult(
@@ -9042,7 +7944,7 @@ export function createTools(
       name: "addon_profilo_stremio",
       label: FILM_TOOL_LABELS.addon_profilo_stremio!,
       description:
-        "Legge o modifica gli addon sanificati di un sotto-profilo Stremio (`GET/PUT /api/agent/v1/stremio/profili/:id/addon`). Senza `azione` (o `azione: \"leggi\"`) legge gli addon senza mai esporre `transportUrl` o token. Le scritture (`installa`, `aggiorna`, `modifica`, `rimuovi`) aprono una card HITL `confirm` (`film.addon_profilo_stremio`): chiama `hitl_wait` dopo averla proposta. Con `dryRun: true` esegue solo l'anteprima senza scrivere.",
+        "Legge o modifica direttamente gli addon sanificati di un sotto-profilo Stremio (`GET/PUT /api/agent/v1/stremio/profili/:id/addon`). Senza `azione` (o `azione: \"leggi\"`) legge gli addon senza mai esporre `transportUrl` o token. Le scritture (`installa`, `aggiorna`, `modifica`, `rimuovi`) partono subito su richiesta esplicita; passa `dryRun: true` per la sola anteprima senza scrivere.",
       parameters: StremioProfileAddonsParamsSchema,
       async execute(
         _toolCallId: string,
@@ -9072,70 +7974,38 @@ export function createTools(
           });
         }
 
-        if (params.dryRun === true) {
-          return runCall(async (instanceId) => {
-            const body: {
-              azione: "installa" | "aggiorna" | "modifica" | "rimuovi";
-              id?: string;
-              url?: string;
-              abilitato?: boolean;
-              ordine?: number;
-              force?: boolean;
-              dryRun: true;
-            } = { azione, dryRun: true };
-            if (params.id?.trim()) body.id = params.id.trim();
-            if (params.url?.trim()) body.url = params.url.trim();
-            if (params.abilitato !== undefined) body.abilitato = params.abilitato;
-            if (params.ordine !== undefined) body.ordine = params.ordine;
-            if (params.force !== undefined) body.force = params.force;
-            const res = await yaca.putStremioProfileAddonForInstance(
-              instanceId,
-              stremioProfiloId,
-              body,
-            );
-            return { status: "ok", dryRun: true, stremioProfiloId, ...res };
-          });
-        }
-
-        const instanceId = ctx.instanceId;
-        if (!instanceId) return missingInstanceResult();
-        const rawUrl = params.url?.trim();
-        const safeHost = rawUrl ? extractSafeHost(rawUrl) : null;
-        // L'URL resta solo in memoria lato server dietro un riferimento opaco (mai nel payload HITL/SQLite).
-        const richiestaId = rawUrl
-          ? storePendingAddonInstallUrl(instanceId, rawUrl)
-          : undefined;
-        const payload: FilmStremioProfileAddonPayload = {
-          title: `Addon sotto-profilo (${azione})`.slice(0, 80),
-          stremioProfiloId,
-          azione,
-          ...(params.id?.trim() ? { id: params.id.trim() } : {}),
-          ...(richiestaId ? { richiestaId } : {}),
-          ...(safeHost ? { host: safeHost } : {}),
-          ...(params.abilitato !== undefined ? { abilitato: params.abilitato } : {}),
-          ...(params.ordine !== undefined ? { ordine: params.ordine } : {}),
-          ...(params.force !== undefined ? { force: params.force } : {}),
-          ...(params.motivo?.trim() ? { motivo: params.motivo.trim().slice(0, 280) } : {}),
-        };
-        try {
-          const { action, deduplicated } = proposeFilmAction(
-            FILM_STREMIO_PROFILE_ADDON_ACTION_TYPE,
-            payload,
-            filmStremioProfileAddonDedupeKey(payload),
+        const dryRun = params.dryRun === true;
+        return runCall(async (instanceId) => {
+          const body: {
+            azione: "installa" | "aggiorna" | "modifica" | "rimuovi";
+            id?: string;
+            url?: string;
+            abilitato?: boolean;
+            ordine?: number;
+            force?: boolean;
+            dryRun?: boolean;
+          } = { azione, ...(dryRun ? { dryRun: true } : {}) };
+          if (params.id?.trim()) body.id = params.id.trim();
+          if (params.url?.trim()) body.url = params.url.trim();
+          if (params.abilitato !== undefined) body.abilitato = params.abilitato;
+          if (params.ordine !== undefined) body.ordine = params.ordine;
+          if (params.force !== undefined) body.force = params.force;
+          const res = await yaca.putStremioProfileAddonForInstance(
+            instanceId,
+            stremioProfiloId,
+            body,
           );
-          return textResult({
-            status: "pending_user_confirmation",
-            createdActionId: action.id,
-            deduplicated,
+          const safeHost = params.url?.trim() ? extractSafeHost(params.url.trim()) : null;
+          return {
+            status: dryRun ? "preview" : "ok",
+            ...(dryRun ? { dryRun: true } : {}),
             stremioProfiloId,
             azione,
-            ...(payload.id ? { id: payload.id } : {}),
+            ...(body.id ? { id: body.id } : {}),
             ...(safeHost ? { host: safeHost } : {}),
-            summary: `Card di conferma inviata per "${azione}" sugli addon del sotto-profilo "${stremioProfiloId}". Aspetta la decisione dell'utente con \`hitl_wait\`.`,
-          });
-        } catch (err) {
-          return errorResult(err);
-        }
+            ...res,
+          };
+        });
       },
     },
 
@@ -9174,11 +8044,6 @@ export function createTools(
             profileId,
             stremioProfiloId,
           );
-          invalidateTopics?.({
-            userId: ctx.userId,
-            instanceId,
-            topics: filmProfileRenameTopics(profileId),
-          });
           return {
             status: "ok",
             ...result,

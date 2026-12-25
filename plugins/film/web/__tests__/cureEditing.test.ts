@@ -9,7 +9,6 @@ import {
   conStato,
   conUnisci,
   muoviRiga,
-  unisciSemiAnteprima,
   type CuraOperazione,
 } from "../../shared/cureEditing";
 
@@ -151,7 +150,7 @@ describe("cureEditing — conOrdine e muoviRiga", () => {
   });
 });
 
-describe("cureEditing — conUnisci e unisciSemiAnteprima", () => {
+describe("cureEditing — conUnisci", () => {
   test("aggiunge riga.unisci con trim e sostituisce duplicati sulla stessa coppia preservando le altre operazioni", () => {
     const initial: CuraOperazione[] = [
       { op: "riga.ordina", ids: ["cat_1", "cat_2"] },
@@ -182,23 +181,5 @@ describe("cureEditing — conUnisci e unisciSemiAnteprima", () => {
       () => conUnisci([], ["cat_1"] as unknown as [string, string], "X"),
       /due righe/i,
     );
-  });
-
-  test("unisciSemiAnteprima deduplica per identità canonica mantenendo distinti movie e series", () => {
-    const merged = unisciSemiAnteprima(
-      [
-        { tmdbId: 603, medium: "movie" as const },
-        { tmdbId: 1420, medium: "movie" as const },
-      ],
-      [
-        { tmdbId: 603, medium: "movie" as const },
-        { tmdbId: 1420, medium: "series" as const },
-      ],
-    );
-    expect(merged).toEqual([
-      { tmdbId: 603, medium: "movie" },
-      { tmdbId: 1420, medium: "movie" },
-      { tmdbId: 1420, medium: "series" },
-    ]);
   });
 });
