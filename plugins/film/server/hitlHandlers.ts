@@ -1580,8 +1580,8 @@ export const FilmStremioProfileAddonPayloadSchema = Type.Object(
       Type.Literal("rimuovi"),
     ]),
     id: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
-    /** URL di installazione (usato solo server-side in `plan`, mai esposto nei risultati). */
-    url: Type.Optional(Type.String({ minLength: 1, maxLength: 2048 })),
+    /** Riferimento opaco lato server per `installa`/`aggiorna` da URL esterno (mai l'URL o un token). */
+    richiestaId: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
     /** Host sanificato mostrato nella card invece dell'URL completa con eventuali token. */
     host: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
     abilitato: Type.Optional(Type.Boolean()),
@@ -2732,7 +2732,18 @@ export function createFilmHitlHandlers(
           force?: boolean;
         } = { azione: payload.azione };
         if (payload.id?.trim()) body.id = payload.id.trim();
-        if (payload.url?.trim()) body.url = payload.url.trim();
+        if (payload.richiestaId) {
+          const url = peekPendingAddonInstallUrl(
+            ctx.instanceId,
+            payload.richiestaId,
+          );
+          if (!url) {
+            throw new HitlConflictError(
+              "Riferimento dell'installazione scaduto o non più disponibile: riproponi l'operazione sul sotto-profilo.",
+            );
+          }
+          body.url = url;
+        }
         if (payload.abilitato !== undefined) body.abilitato = payload.abilitato;
         if (payload.ordine !== undefined) body.ordine = payload.ordine;
         if (payload.force !== undefined) body.force = payload.force;
@@ -2744,6 +2755,9 @@ export function createFilmHitlHandlers(
             stremioProfiloId,
             body,
           );
+          if (payload.richiestaId) {
+            deletePendingAddonInstallUrl(payload.richiestaId);
+          }
         } catch (err) {
           if (err instanceof YacaApiError) {
             if (err.status === 409) {

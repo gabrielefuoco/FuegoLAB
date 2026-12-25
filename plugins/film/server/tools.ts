@@ -9142,13 +9142,20 @@ export function createTools(
           });
         }
 
-        const safeHost = params.url ? extractSafeHost(params.url) : null;
+        const instanceId = ctx.instanceId;
+        if (!instanceId) return missingInstanceResult();
+        const rawUrl = params.url?.trim();
+        const safeHost = rawUrl ? extractSafeHost(rawUrl) : null;
+        // L'URL resta solo in memoria lato server dietro un riferimento opaco (mai nel payload HITL/SQLite).
+        const richiestaId = rawUrl
+          ? storePendingAddonInstallUrl(instanceId, rawUrl)
+          : undefined;
         const payload: FilmStremioProfileAddonPayload = {
           title: `Addon sotto-profilo (${azione})`.slice(0, 80),
           stremioProfiloId,
           azione,
           ...(params.id?.trim() ? { id: params.id.trim() } : {}),
-          ...(params.url?.trim() ? { url: params.url.trim() } : {}),
+          ...(richiestaId ? { richiestaId } : {}),
           ...(safeHost ? { host: safeHost } : {}),
           ...(params.abilitato !== undefined ? { abilitato: params.abilitato } : {}),
           ...(params.ordine !== undefined ? { ordine: params.ordine } : {}),

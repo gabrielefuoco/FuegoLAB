@@ -456,18 +456,22 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
       expect(calls).toHaveLength(1);
 
       const actionId = String(proposeRes.createdActionId);
+      // Verifica che il payload persistito in SQLite NON contenga mai l'URL o token grezzi.
+      const savedRow = sqlite
+        .query("SELECT payload_json FROM pending_actions WHERE id = ?")
+        .get(actionId) as { payload_json: string } | null;
+      expect(savedRow).not.toBeNull();
+      expect(savedRow!.payload_json).not.toContain("SUPER_SECRET_XYZ");
+      expect(savedRow!.payload_json).not.toContain('"url"');
+      const savedPayload = JSON.parse(savedRow!.payload_json) as Record<string, unknown>;
+      expect(typeof savedPayload.richiestaId).toBe("string");
+      expect(savedPayload.host).toBe("addon.example.com");
+
       const confirmed = await confirmAction(
         {
           userId: "user-1",
           actionId,
-          editedPayload: {
-            title: "Addon sotto-profilo (installa)",
-            stremioProfiloId: "sub_kids",
-            azione: "installa",
-            url: SECRET_URL,
-            host: "addon.example.com",
-            motivo: "Aggiungo addon per i bambini",
-          },
+          editedPayload: savedPayload,
         },
         { database: db as never, getApp },
       );
@@ -475,6 +479,7 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
       expect(JSON.stringify(confirmed.result)).not.toContain("SUPER_SECRET_XYZ");
       expect(calls).toHaveLength(2);
       expect(calls[1]?.path).toBe("/api/agent/v1/stremio/profili/sub_kids/addon");
+      expect((calls[1]?.body as Record<string, unknown>)?.url).toBe(SECRET_URL);
     } finally {
       sqlite.close();
     }
