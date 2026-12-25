@@ -11,6 +11,8 @@ import {
   createFilmDetailService,
   normalizeFilmMedium,
   resolveTitleMedium,
+  tryGetFilmDetail,
+  type FilmDetail,
   type FilmDetailService,
   type FilmMedium,
 } from "./detail";
@@ -157,6 +159,9 @@ const MAX_ANALYSIS_PAIRS = 15;
 const MAX_ANALYSIS_EXAMPLES = 3;
 const MAX_ANALYSIS_SHARED_SEEDS = 5;
 const MAX_ANALYSIS_UNCOVERED_SEEDS = 20;
+const MAX_ANALYSIS_EXCLUDED_SEEDS = 50;
+const MAX_ANALYSIS_SEED_DETAILS = 60;
+const ANALYSIS_DETAIL_CONCURRENCY = 4;
 const DEFAULT_ANALYSIS_SHARED_TITLES = 3;
 const DEFAULT_ANALYSIS_NEAR_EMPTY = 4;
 const DEFAULT_ANALYSIS_SEED_JACCARD = 0.5;
@@ -389,6 +394,26 @@ const AnalyzeHomeParamsSchema = Type.Object({
       minimum: 0.1,
       maximum: 1,
       description: `Soglia minima di Jaccard (0.1-1, default ${DEFAULT_ANALYSIS_SEED_JACCARD}) per segnalare due righe dell'agente con semi molto sovrapposti (set identici e sottoinsiemi sono sempre segnalati).`,
+    }),
+  ),
+  vincoli: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 120 }), {
+      maxItems: 20,
+      description:
+        "Vincoli testuali letti da `gusti.md` (es. `[\"no anime\"]`, `[\"senza anime\"]`). I semi che violano un vincolo riconosciuto non compaiono in `semiScoperti` ma in `esclusiDaVincolo` con il motivo.",
+    }),
+  ),
+  escludiSemi: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 64 }), {
+      maxItems: 100,
+      description:
+        "Chiavi tipizzate (`movie:<id>` o `tv:<id>`) di semi da escludere sempre da `semiScoperti`, riportati in `esclusiDaVincolo` con il motivo.",
+    }),
+  ),
+  dettagliSemi: Type.Optional(
+    Type.Boolean({
+      description:
+        "Se true restituisce, per ogni riga analizzata, i semi con `{ chiave, titolo, anno, generi, medium }` usando i metadati presenti in `/rows` oppure la cache di `dettaglio_titolo` con concorrenza limitata (max 60 semi unici per chiamata, con `totale` e `troncato`). Default false.",
     }),
   ),
 });
@@ -1236,6 +1261,178 @@ function titleDisplayName(raw: unknown): string | undefined {
   return asString(item.titolo) ?? asString(item.title) ?? asString(item.name) ?? undefined;
 }
 
+function extractStringList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && item.trim()) {
+      out.push(item.trim());
+    }
+  }
+  return out;
+}
+
+function hasAnimeGenre(genres: readonly string[]): boolean {
+  return genres.some((g) => g.trim().toLowerCase() === "anime");
+}
+
+function findNoAnimeConstraint(vincoli?: readonly string[]): string | null {
+  if (!vincoli || vincoli.length === 0) return null;
+  for (const raw of vincoli) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const normalized = trimmed.toLowerCase().replace(/[-_\s]+/g, " ");
+    if (/\b(?:no|senza|niente|escludi|evita)\s+anime\b/.test(normalized)) {
+      return trimmed;
+    }
+  }
+  return null;
+}
+
+function normalizeExcludedSeedKeys(rawList?: readonly string[]): Set<string> {
+  const excluded = new Set<string>();
+  if (!rawList) return excluded;
+  for (const raw of rawList) {
+    const parsed = parseChiaveSeme(raw);
+    if (parsed) {
+      excluded.add(chiaveSeme(parsed.medium, parsed.tmdbId));
+    } else {
+      const trimmed = raw.trim().toLowerCase();
+      if (trimmed) excluded.add(trimmed);
+    }
+  }
+  return excluded;
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx]!);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+interface SeedAuditDetail {
+  chiave: string;
+  titolo: string | null;
+  anno: string | null;
+  generi: string[];
+  medium: FilmMedium;
+}
+
+interface SeedRawMetadata {
+  anime?: boolean;
+  titolo?: string | null;
+  anno?: string | null;
+  generi: string[];
+}
+
+function readRawSeedMetadata(
+  rawSeeds: readonly unknown[],
+  rawRows: readonly unknown[],
+): Map<string, SeedRawMetadata> {
+  const map = new Map<string, SeedRawMetadata>();
+  const merge = (key: string, patch: Partial<SeedRawMetadata>) => {
+    const existing = map.get(key) ?? { generi: [] };
+    if (typeof patch.anime === "boolean" && existing.anime === undefined) {
+      existing.anime = patch.anime;
+    }
+    if (patch.titolo && !existing.titolo) {
+      existing.titolo = patch.titolo;
+    }
+    if (patch.anno && !existing.anno) {
+      existing.anno = patch.anno;
+    }
+    if (patch.generi && patch.generi.length > 0 && existing.generi.length === 0) {
+      existing.generi = [...patch.generi];
+    }
+    map.set(key, existing);
+  };
+
+  for (const entry of rawSeeds) {
+    const rec = asRecord(entry);
+    const parsedKey = parseChiaveSeme(rec.chiave);
+    const tmdbId =
+      typeof rec.tmdbId === "number" && Number.isSafeInteger(rec.tmdbId) && rec.tmdbId > 0
+        ? rec.tmdbId
+        : parsedKey?.tmdbId ?? null;
+    if (tmdbId === null) continue;
+    const medium =
+      parsedKey?.medium ?? normalizeFilmMedium(rec.medium ?? rec.type) ?? null;
+    const key = medium ? chiaveSeme(medium, tmdbId) : `#${tmdbId}`;
+    const generi = extractStringList(rec.generi ?? rec.genres);
+    const rawType = asString(rec.tipoContenuto ?? rec.mediaType ?? rec.stremioType ?? rec.category);
+    const anime =
+      typeof rec.anime === "boolean"
+        ? rec.anime
+        : rawType?.toLowerCase() === "anime" || hasAnimeGenre(generi)
+          ? true
+          : undefined;
+    merge(key, {
+      anime,
+      titolo: asString(rec.titolo ?? rec.title) ?? undefined,
+      anno: asString(rec.anno ?? rec.year ?? rec.releaseInfo) ?? undefined,
+      generi,
+    });
+  }
+
+  for (const entry of rawRows) {
+    const row = asRecord(entry);
+    const rowMedium = normalizeFilmMedium(row.medium);
+    const rawTitoli = Array.isArray(row.titoli) ? row.titoli : [];
+    for (const rawTitle of rawTitoli) {
+      const key = canonicalTitleKey(rawTitle, rowMedium);
+      if (!key) continue;
+      const t = asRecord(rawTitle);
+      const generi = extractStringList(t.generi ?? t.genres);
+      const anime =
+        typeof t.anime === "boolean"
+          ? t.anime
+          : hasAnimeGenre(generi)
+            ? true
+            : undefined;
+      merge(key, {
+        anime,
+        titolo: titleDisplayName(rawTitle),
+        anno: asString(t.anno ?? t.year ?? t.releaseInfo) ?? undefined,
+        generi,
+      });
+    }
+    const rawSemiDettagli = Array.isArray(row.semiDettagli) ? row.semiDettagli : [];
+    for (const rawDet of rawSemiDettagli) {
+      const d = asRecord(rawDet);
+      const key = canonicalTitleKey(d, rowMedium);
+      if (!key) continue;
+      const generi = extractStringList(d.generi ?? d.genres);
+      const anime =
+        typeof d.anime === "boolean"
+          ? d.anime
+          : hasAnimeGenre(generi)
+            ? true
+            : undefined;
+      merge(key, {
+        anime,
+        titolo: titleDisplayName(d),
+        anno: asString(d.anno ?? d.year ?? d.releaseInfo) ?? undefined,
+        generi,
+      });
+    }
+  }
+
+  return map;
+}
+
 /**
  * Calcola in locale la qualità della home viva (`righe` + `semi`) senza chiamate extra.
  *
@@ -1252,6 +1449,8 @@ function analyzeHomeSnapshot(
     sogliaTitoliComuni: number;
     sogliaQuasiVuota: number;
     sogliaSovrapposizioneSemi: number;
+    esclusiKeys?: Set<string>;
+    animeEsclusi?: Map<string, string>;
   },
 ) {
   const seedTitles = new Map<string, string>();
@@ -1396,6 +1595,9 @@ function analyzeHomeSnapshot(
         motivo,
         gravita,
         esempiSemi: shared.sort().slice(0, MAX_ANALYSIS_SHARED_SEEDS),
+        ...(shared.length > MAX_ANALYSIS_SHARED_SEEDS
+          ? { esempiSemiTroncati: true, esempiSemiTotale: shared.length }
+          : {}),
       });
     }
   }
@@ -1461,6 +1663,9 @@ function analyzeHomeSnapshot(
         quotaMin: round2(quotaMin),
         gravita,
         esempi: shared.slice(0, MAX_ANALYSIS_EXAMPLES),
+        ...(shared.length > MAX_ANALYSIS_EXAMPLES
+          ? { esempiTroncati: true, esempiTotale: shared.length }
+          : {}),
       });
     }
   }
@@ -1492,10 +1697,48 @@ function analyzeHomeSnapshot(
     positiveSeeds.push(seed);
   }
 
-  const semiScopertiAll = positiveSeeds
-    .filter((seed) =>
-      seed.chiave ? !coveredKeys.has(seed.chiave) : !coveredTmdbIds.has(seed.tmdbId),
-    )
+  const uncoveredCandidates = positiveSeeds.filter((seed) =>
+    seed.chiave ? !coveredKeys.has(seed.chiave) : !coveredTmdbIds.has(seed.tmdbId),
+  );
+
+  const esclusiKeys = options.esclusiKeys ?? new Set<string>();
+  const animeEsclusi = options.animeEsclusi ?? new Map<string, string>();
+  const esclusiDaVincoloAll: Array<{
+    tmdbId: number;
+    chiave?: string;
+    medium?: string;
+    titolo: string | null;
+    tipo: string;
+    peso?: number;
+    motivo: string;
+  }> = [];
+  const semiScopertiNonEsclusi: YacaSeed[] = [];
+
+  for (const seed of uncoveredCandidates) {
+    const key = seed.chiave ? seed.chiave.toLowerCase() : null;
+    const isManualExcluded =
+      (key !== null && esclusiKeys.has(key)) ||
+      esclusiKeys.has(String(seed.tmdbId));
+    const animeReason =
+      (key !== null ? animeEsclusi.get(key) : undefined) ??
+      animeEsclusi.get(`#${seed.tmdbId}`);
+
+    if (isManualExcluded || animeReason) {
+      esclusiDaVincoloAll.push({
+        tmdbId: seed.tmdbId,
+        ...(seed.chiave ? { chiave: seed.chiave } : {}),
+        ...(seed.medium ? { medium: seed.medium } : {}),
+        titolo: seed.titolo,
+        tipo: seed.tipo,
+        ...(seed.peso !== undefined ? { peso: seed.peso } : {}),
+        motivo: isManualExcluded ? "escludiSemi" : animeReason!,
+      });
+    } else {
+      semiScopertiNonEsclusi.push(seed);
+    }
+  }
+
+  const semiScopertiAll = semiScopertiNonEsclusi
     .map((seed) => {
       const gravita: AnalysisSeverity =
         seed.tipo === "loved" ? "alta" : seed.tipo === "liked" ? "media" : "bassa";
@@ -1536,10 +1779,12 @@ function analyzeHomeSnapshot(
   const coppieSemiAgente = coppieSemiAgenteAll.slice(0, MAX_ANALYSIS_PAIRS);
   const coppieTitoliComuni = coppieTitoliComuniAll.slice(0, MAX_ANALYSIS_PAIRS);
   const semiScoperti = semiScopertiAll.slice(0, MAX_ANALYSIS_UNCOVERED_SEEDS);
+  const esclusiDaVincolo = esclusiDaVincoloAll.slice(0, MAX_ANALYSIS_EXCLUDED_SEEDS);
   const troncato =
     coppieSemiAgenteAll.length > coppieSemiAgente.length ||
     coppieTitoliComuniAll.length > coppieTitoliComuni.length ||
-    semiScopertiAll.length > semiScoperti.length;
+    semiScopertiAll.length > semiScoperti.length ||
+    esclusiDaVincoloAll.length > esclusiDaVincolo.length;
 
   return {
     sommario: {
@@ -1551,18 +1796,34 @@ function analyzeHomeSnapshot(
       coppieTitoliComuni: coppieTitoliComuniAll.length,
       righeVuoteOQuasi: righeVuoteAll.length,
       semiScoperti: semiScopertiAll.length,
+      esclusiDaVincolo: esclusiDaVincoloAll.length,
       coppieSemiAgente: coppieSemiAgenteAll.length,
       gravitaMassima,
-      soglie: options,
+      soglie: {
+        includiSpente: options.includiSpente,
+        sogliaTitoliComuni: options.sogliaTitoliComuni,
+        sogliaQuasiVuota: options.sogliaQuasiVuota,
+        sogliaSovrapposizioneSemi: options.sogliaSovrapposizioneSemi,
+      },
     },
     troncato,
+    totali: {
+      righe: analyzedRows.length,
+      righeVuote: righeVuoteAll.length,
+      coppieSemiAgente: coppieSemiAgenteAll.length,
+      coppieTitoliComuni: coppieTitoliComuniAll.length,
+      semiScoperti: semiScopertiAll.length,
+      esclusiDaVincolo: esclusiDaVincoloAll.length,
+    },
     righeVuote: righeVuoteAll,
     coppieSemiAgente,
     coppieTitoliComuni,
     semiScoperti,
+    esclusiDaVincolo,
     ...(gravitaMassima === "nessuna"
       ? { nota: "Nessuna sovrapposizione, riga vuota o seme scoperto rilevato." }
       : {}),
+    analyzedRows,
   };
 }
 
@@ -2880,7 +3141,7 @@ export function createTools(
       name: "analizza_home",
       label: FILM_TOOL_LABELS.analizza_home!,
       description:
-        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Output compatto ordinato per gravità (`alta` | `media` | `bassa`). Chiamalo prima di creare nuove righe e dopo `compila`.",
+        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): i semi esclusi vanno in `esclusiDaVincolo` invece di `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium }` (cache condivisa col dettaglio, max 60 semi unici per chiamata, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
       parameters: AnalyzeHomeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -2896,7 +3157,8 @@ export function createTools(
           const rowsPayload = asRecord(rowsPayloadRaw);
           const seedsPayload = asRecord(seedsPayloadRaw);
           const rawRows = Array.isArray(rowsPayload.righe) ? rowsPayload.righe : [];
-          const seeds = normalizeYacaSeeds(seedsPayload.semi);
+          const rawSeeds = Array.isArray(seedsPayload.semi) ? seedsPayload.semi : [];
+          const seeds = normalizeYacaSeeds(rawSeeds);
 
           const sogliaTitoliComuni = clampInt(
             params.sogliaTitoliComuni,
@@ -2915,16 +3177,185 @@ export function createTools(
             Number.isFinite(params.sogliaSovrapposizioneSemi)
               ? Math.min(Math.max(params.sogliaSovrapposizioneSemi, 0.1), 1)
               : DEFAULT_ANALYSIS_SEED_JACCARD;
+          const includiSpente = params.includiSpente === true;
 
-          const analysis = analyzeHomeSnapshot(rawRows, seeds, {
-            includiSpente: params.includiSpente === true,
+          const esclusiKeys = normalizeExcludedSeedKeys(params.escludiSemi);
+          const noAnimeConstraint = findNoAnimeConstraint(params.vincoli);
+          const rawMeta =
+            noAnimeConstraint !== null || params.dettagliSemi === true
+              ? readRawSeedMetadata(rawSeeds, rawRows)
+              : new Map<string, SeedRawMetadata>();
+
+          const fetchDetailSafe = async (
+            tmdbId: number,
+            medium: FilmMedium,
+          ): Promise<FilmDetail | null> => {
+            try {
+              return await tryGetFilmDetail(detail, instanceId, tmdbId, medium);
+            } catch {
+              return null;
+            }
+          };
+
+          // Riconoscimento anime per il vincolo «no anime» sui semi positivi scoperti:
+          // prima usa i metadati locali (`anime` / `generi`), poi il dettaglio cached
+          // con concorrenza limitata se il metadato manca.
+          const animeEsclusi = new Map<string, string>();
+          if (noAnimeConstraint !== null) {
+            const coveredKeys = new Set<string>();
+            const coveredTmdbIds = new Set<number>();
+            for (const entry of rawRows) {
+              const row = asRecord(entry);
+              const stato = asString(row.stato) ?? "accesa";
+              if (!includiSpente && stato === "spenta") continue;
+              for (const k of normalizzaSemiChiavi(row)) {
+                if (!k) continue;
+                coveredKeys.add(k);
+                const parsed = parseChiaveSeme(k);
+                if (parsed) coveredTmdbIds.add(parsed.tmdbId);
+              }
+            }
+
+            const toCheck: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            const seenCheck = new Set<string>();
+            for (const seed of seeds) {
+              if (seed.tipo === "negative") continue;
+              const key = seed.chiave ?? `#${seed.tmdbId}`;
+              const isCovered = seed.chiave
+                ? coveredKeys.has(seed.chiave)
+                : coveredTmdbIds.has(seed.tmdbId);
+              if (isCovered) continue;
+              if (esclusiKeys.has(key.toLowerCase()) || esclusiKeys.has(String(seed.tmdbId))) {
+                continue;
+              }
+              const meta = rawMeta.get(key);
+              if (meta?.anime === true || (meta && hasAnimeGenre(meta.generi))) {
+                animeEsclusi.set(key.toLowerCase(), `vincolo: ${noAnimeConstraint}`);
+                continue;
+              }
+              if (meta?.anime === false) continue;
+              const parsed = seed.chiave ? parseChiaveSeme(seed.chiave) : null;
+              const medium: FilmMedium | null =
+                parsed?.medium ?? normalizeFilmMedium(seed.medium);
+              if (!medium || seenCheck.has(key)) continue;
+              if (toCheck.length >= MAX_ANALYSIS_SEED_DETAILS) continue;
+              seenCheck.add(key);
+              toCheck.push({ key: key.toLowerCase(), tmdbId: seed.tmdbId, medium });
+            }
+
+            const checked = await mapWithConcurrency(
+              toCheck,
+              ANALYSIS_DETAIL_CONCURRENCY,
+              async (item) => ({
+                item,
+                detail: await fetchDetailSafe(item.tmdbId, item.medium),
+              }),
+            );
+            for (const { item, detail: fetched } of checked) {
+              if (fetched && hasAnimeGenre(fetched.generi)) {
+                animeEsclusi.set(item.key, `vincolo: ${noAnimeConstraint}`);
+              }
+            }
+          }
+
+          const { analyzedRows, ...analysis } = analyzeHomeSnapshot(rawRows, seeds, {
+            includiSpente,
             sogliaTitoliComuni,
             sogliaQuasiVuota,
             sogliaSovrapposizioneSemi,
+            esclusiKeys,
+            animeEsclusi,
           });
+
+          let dettagliSemi:
+            | {
+                totale: number;
+                troncato: boolean;
+                righe: Array<{
+                  rowId: string;
+                  nome: string;
+                  origine: string;
+                  medium: string;
+                  totaleSemi: number;
+                  semiTroncati: boolean;
+                  semi: SeedAuditDetail[];
+                }>;
+              }
+            | undefined;
+
+          if (params.dettagliSemi === true) {
+            const uniqueKeys: string[] = [];
+            const seenKeys = new Set<string>();
+            for (const row of analyzedRows) {
+              for (const key of row.semiSet) {
+                if (seenKeys.has(key)) continue;
+                seenKeys.add(key);
+                uniqueKeys.push(key);
+              }
+            }
+
+            const keysToResolve = uniqueKeys.slice(0, MAX_ANALYSIS_SEED_DETAILS);
+            const resolvedList = await mapWithConcurrency(
+              keysToResolve,
+              ANALYSIS_DETAIL_CONCURRENCY,
+              async (key): Promise<SeedAuditDetail | null> => {
+                const parsed = parseChiaveSeme(key);
+                if (!parsed) return null;
+                const localMeta = rawMeta.get(key);
+                if (localMeta && localMeta.generi.length > 0 && localMeta.titolo) {
+                  return {
+                    chiave: key,
+                    titolo: localMeta.titolo,
+                    anno: localMeta.anno ?? null,
+                    generi: localMeta.generi,
+                    medium: parsed.medium,
+                  };
+                }
+                const fetched = await fetchDetailSafe(parsed.tmdbId, parsed.medium);
+                return {
+                  chiave: key,
+                  titolo: fetched?.titolo ?? localMeta?.titolo ?? null,
+                  anno: fetched?.anno ?? localMeta?.anno ?? null,
+                  generi: fetched?.generi ?? localMeta?.generi ?? [],
+                  medium: parsed.medium,
+                };
+              },
+            );
+
+            const resolvedMap = new Map<string, SeedAuditDetail>();
+            for (const item of resolvedList) {
+              if (item) resolvedMap.set(item.chiave, item);
+            }
+
+            dettagliSemi = {
+              totale: uniqueKeys.length,
+              troncato: uniqueKeys.length > keysToResolve.length,
+              righe: analyzedRows.map((row) => {
+                const keys = [...row.semiSet];
+                const items: SeedAuditDetail[] = [];
+                for (const k of keys) {
+                  const found = resolvedMap.get(k);
+                  if (found) items.push(found);
+                }
+                return {
+                  rowId: row.rowId,
+                  nome: row.nome,
+                  origine: row.origine,
+                  medium: row.medium,
+                  totaleSemi: keys.length,
+                  semiTroncati: items.length < keys.length,
+                  semi: items,
+                };
+              }),
+            };
+          }
+
+          const troncato = analysis.troncato || Boolean(dettagliSemi?.troncato);
           return {
             ...(rowsPayload.versioni !== undefined ? { versioni: rowsPayload.versioni } : {}),
             ...analysis,
+            troncato,
+            ...(dettagliSemi ? { dettagliSemi } : {}),
           };
         });
       },
