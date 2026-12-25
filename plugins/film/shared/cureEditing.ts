@@ -10,6 +10,7 @@
 export const CURA_ROW_NAME_MAX = 32;
 export const CURA_MAX_ROWS = 24;
 export const CURA_MAX_OPS = 30;
+export const CURA_MAX_SEEDS_PER_ROW = 20;
 
 /**
  * Seme di una cura YACA: il `tmdbId` nudo (retrocompatibile: YACA lo risolve univocamente)
@@ -93,6 +94,13 @@ export type CuraOpSemi = {
   togli?: SemeCura[];
 };
 
+export type CuraOpSemiMotore = {
+  op: "riga.semiMotore";
+  rowId: string;
+  aggiungi?: string[];
+  togli?: string[];
+};
+
 export type CuraOpSposta = {
   op: "riga.sposta";
   seme: SemeCura;
@@ -124,6 +132,7 @@ export type CuraOperazione =
   | CuraOpAggiungi
   | CuraOpTogli
   | CuraOpSemi
+  | CuraOpSemiMotore
   | CuraOpSposta
   | CuraOpUnisci
   | CuraOpSepara
@@ -140,7 +149,17 @@ export type CureEditErrorCode =
   | "limite_righe"
   | "limite_operazioni"
   | "righe_unisci_invalide"
-  | "righe_unisci_uguali";
+  | "righe_unisci_uguali"
+  | "semi_motore_vuoto"
+  | "seme_chiave_invalida"
+  | "semi_motore_limite"
+  | "semi_motore_duplicato"
+  | "delta_vuoto"
+  | "delta_row_gia_esistente"
+  | "delta_row_non_trovata"
+  | "delta_svuota_vietato"
+  | "delta_semi_vuoti"
+  | "delta_semi_limite";
 
 export class CureEditError extends Error {
   readonly code: CureEditErrorCode;
@@ -171,11 +190,61 @@ function stripReset(ops: readonly CuraOperazione[]): CuraOperazione[] {
 
 function assertOpsLimit(ops: readonly CuraOperazione[]): void {
   if (ops.length > CURA_MAX_OPS) {
+    const excess = ops.length - CURA_MAX_OPS;
     throw new CureEditError(
       "limite_operazioni",
-      `La cura supera il limite massimo di ${CURA_MAX_OPS} operazioni.`,
+      `La cura supera il limite massimo di ${CURA_MAX_OPS} operazioni (${ops.length}/${CURA_MAX_OPS}, ${excess} in eccesso).`,
     );
   }
+}
+
+/**
+ * Valida una chiave tipizzata stretta per `riga.semiMotore` (`movie:<id>` | `tv:<id>`):
+ * YACA rifiuta numeri nudi su questa operazione perché sulle righe del motore il medium
+ * deve essere dichiarato esplicitamente.
+ */
+export function validaChiaveSemeTipizzata(raw: unknown): string {
+  const parsed = parseChiaveSeme(raw);
+  if (!parsed) {
+    throw new CureEditError(
+      "seme_chiave_invalida",
+      "`riga.semiMotore` accetta solo chiavi tipizzate `movie:<id>` o `tv:<id>` (mai numeri nudi).",
+    );
+  }
+  return chiaveSeme(parsed.medium, parsed.tmdbId);
+}
+
+function normalizeTypedSeedList(
+  rawList: readonly unknown[] | undefined,
+  field: "aggiungi" | "togli",
+): string[] {
+  if (rawList === undefined) return [];
+  if (!Array.isArray(rawList)) {
+    throw new CureEditError(
+      "seme_chiave_invalida",
+      `Il campo \`${field}\` di \`riga.semiMotore\` deve essere una lista di chiavi tipizzate.`,
+    );
+  }
+  if (rawList.length > CURA_MAX_SEEDS_PER_ROW) {
+    throw new CureEditError(
+      "semi_motore_limite",
+      `Il campo \`${field}\` di \`riga.semiMotore\` supera il limite di ${CURA_MAX_SEEDS_PER_ROW} semi.`,
+    );
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of rawList) {
+    const key = validaChiaveSemeTipizzata(item);
+    if (seen.has(key)) {
+      throw new CureEditError(
+        "semi_motore_duplicato",
+        `Il seme "${key}" compare più di una volta in \`${field}\`.`,
+      );
+    }
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
 }
 
 /**
@@ -427,4 +496,528 @@ export function muoviRiga(
   const [moved] = next.splice(index, 1);
   next.splice(target, 0, moved!);
   return next;
+}
+
+function upsertOp<T extends CuraOperazione>(
+  ops: readonly CuraOperazione[],
+  nextOp: T,
+  matches: (item: CuraOperazione) => boolean,
+): CuraOperazione[] {
+  let replaced = false;
+  const result: CuraOperazione[] = [];
+  for (const item of ops) {
+    if (matches(item)) {
+      if (!replaced) {
+        result.push(nextOp);
+        replaced = true;
+      }
+      continue;
+    }
+    result.push(item);
+  }
+  if (!replaced) result.push(nextOp);
+  return result;
+}
+
+function buildSemiMotoreOp(
+  rowId: string,
+  patch: { aggiungi?: readonly unknown[]; togli?: readonly unknown[] },
+): CuraOpSemiMotore {
+  const cleanId = normalizeRowId(rowId);
+  const aggiungi = normalizeTypedSeedList(patch.aggiungi, "aggiungi");
+  const togli = normalizeTypedSeedList(patch.togli, "togli");
+  if (aggiungi.length === 0 && togli.length === 0) {
+    throw new CureEditError(
+      "semi_motore_vuoto",
+      "`riga.semiMotore` richiede almeno un seme in `aggiungi` o `togli`.",
+    );
+  }
+  const addSet = new Set(aggiungi);
+  for (const key of togli) {
+    if (addSet.has(key)) {
+      throw new CureEditError(
+        "semi_motore_duplicato",
+        `Il seme "${key}" non può comparire sia in \`aggiungi\` sia in \`togli\`.`,
+      );
+    }
+  }
+  return {
+    op: "riga.semiMotore",
+    rowId: cleanId,
+    ...(aggiungi.length > 0 ? { aggiungi } : {}),
+    ...(togli.length > 0 ? { togli } : {}),
+  };
+}
+
+/**
+ * Aggiunge o aggiorna `riga.semiMotore` per una riga del motore usando solo chiavi
+ * tipizzate (`movie:<id>` | `tv:<id>`), preservando tutte le altre operazioni.
+ */
+export function conSemiMotore(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+  patch: { aggiungi?: readonly string[]; togli?: readonly string[] },
+): CuraOperazione[] {
+  const nextOp = buildSemiMotoreOp(rowId, patch);
+  const result = upsertOp(
+    stripReset(ops),
+    nextOp,
+    (item) => item.op === "riga.semiMotore" && item.rowId === nextOp.rowId,
+  );
+  assertOpsLimit(result);
+  return result;
+}
+
+export interface CuraDeltaInput {
+  aggiungiRiga?: {
+    rowId?: string;
+    nome: string;
+    semi: SemeCura[];
+  };
+  modificaRiga?: {
+    rowId: string;
+    nome?: string;
+    semi?: SemeCura[];
+    acceso?: boolean;
+  };
+  rimuoviRiga?: {
+    rowId: string;
+  };
+  ordina?: string[];
+  operazioni?: CuraOperazione[];
+}
+
+function extractLiveRowSeedKeys(row: Record<string, unknown>): string[] {
+  const rawChiavi = Array.isArray(row.semiChiavi) ? row.semiChiavi : [];
+  if (rawChiavi.length > 0) {
+    const out: string[] = [];
+    for (const raw of rawChiavi) {
+      const parsed = parseChiaveSeme(raw);
+      if (parsed) out.push(chiaveSeme(parsed.medium, parsed.tmdbId));
+    }
+    if (out.length > 0) return out;
+  }
+  const medium: SemeMedium | null =
+    row.medium === "series" || row.medium === "tv"
+      ? "series"
+      : row.medium === "movie"
+        ? "movie"
+        : null;
+  const rawSemi = Array.isArray(row.semi) ? row.semi : [];
+  const out: string[] = [];
+  for (const raw of rawSemi) {
+    const parsed = parseChiaveSeme(raw);
+    if (parsed) {
+      out.push(chiaveSeme(parsed.medium, parsed.tmdbId));
+    } else if (medium && typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0) {
+      out.push(chiaveSeme(medium, raw));
+    }
+  }
+  return out;
+}
+
+function seedComparableIdentity(
+  raw: SemeCura,
+  currentKeys: readonly string[],
+): string {
+  const parsed = parseChiaveSeme(raw);
+  if (parsed) return chiaveSeme(parsed.medium, parsed.tmdbId);
+  if (typeof raw === "number") {
+    const matches = currentKeys.filter((key) => {
+      const p = parseChiaveSeme(key);
+      return p !== null && p.tmdbId === raw;
+    });
+    if (matches.length === 1) return matches[0]!;
+    return `#${raw}`;
+  }
+  return String(raw).trim();
+}
+
+function validateDeltaSeedArray(raw: unknown, label: string): SemeCura[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new CureEditError(
+      "delta_semi_vuoti",
+      `${label} richiede almeno un seme.`,
+    );
+  }
+  if (raw.length > CURA_MAX_SEEDS_PER_ROW) {
+    throw new CureEditError(
+      "delta_semi_limite",
+      `${label} supera il limite massimo di ${CURA_MAX_SEEDS_PER_ROW} semi per riga.`,
+    );
+  }
+  return [...raw] as SemeCura[];
+}
+
+function cloneOp(op: CuraOperazione): CuraOperazione {
+  if (op.op === "riga.ordina") return { op: "riga.ordina", ids: [...op.ids] };
+  if (op.op === "riga.aggiungi") {
+    return {
+      op: "riga.aggiungi",
+      ...(op.rowId ? { rowId: op.rowId } : {}),
+      nome: op.nome,
+      semi: [...op.semi],
+    };
+  }
+  if (op.op === "riga.semi") {
+    return {
+      op: "riga.semi",
+      rowId: op.rowId,
+      ...(op.aggiungi ? { aggiungi: [...op.aggiungi] } : {}),
+      ...(op.togli ? { togli: [...op.togli] } : {}),
+    };
+  }
+  if (op.op === "riga.semiMotore") {
+    return {
+      op: "riga.semiMotore",
+      rowId: op.rowId,
+      ...(op.aggiungi ? { aggiungi: [...op.aggiungi] } : {}),
+      ...(op.togli ? { togli: [...op.togli] } : {}),
+    };
+  }
+  if (op.op === "riga.unisci") {
+    return { op: "riga.unisci", righe: [op.righe[0], op.righe[1]], nome: op.nome };
+  }
+  if (op.op === "riga.separa") {
+    return { op: "riga.separa", rowId: op.rowId, nome: op.nome, semi: [...op.semi] };
+  }
+  return { ...op };
+}
+
+function samePair(a: readonly [string, string], b: readonly [string, string]): boolean {
+  return (a[0] === b[0] && a[1] === b[1]) || (a[0] === b[1] && a[1] === b[0]);
+}
+
+function removeAgentRowOps(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+): CuraOperazione[] {
+  const out: CuraOperazione[] = [];
+  for (const item of ops) {
+    if (
+      (item.op === "riga.aggiungi" ||
+        item.op === "riga.rinomina" ||
+        item.op === "riga.stato" ||
+        item.op === "riga.semi" ||
+        item.op === "riga.semiMotore" ||
+        item.op === "riga.togli" ||
+        item.op === "riga.separa") &&
+      item.rowId === rowId
+    ) {
+      continue;
+    }
+    if (item.op === "riga.sposta" && (item.da === rowId || item.a === rowId)) {
+      continue;
+    }
+    if (item.op === "riga.unisci" && item.righe.includes(rowId)) {
+      continue;
+    }
+    if (item.op === "riga.ordina") {
+      const filtered = item.ids.filter((id) => id !== rowId);
+      if (filtered.length > 0) {
+        out.push({ op: "riga.ordina", ids: filtered });
+      }
+      continue;
+    }
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Applica un delta strutturato alla cura corrente preservando tutte le operazioni non toccate.
+ *
+ * Perché: evita che l'agente debba riscrivere 18–23 operazioni a ogni ritocco (riducendo il
+ * rischio di perdere righe esistenti). Il controllo sul limite di 30 operazioni avviene solo
+ * alla fine, così rimuovere una riga e aggiungerne un'altra nello stesso delta resta valido.
+ */
+export function applicaDeltaCura(
+  currentOps: readonly CuraOperazione[],
+  liveRowsById: ReadonlyMap<string, Record<string, unknown>>,
+  delta: CuraDeltaInput,
+): CuraOperazione[] {
+  const hasRawOps = Array.isArray(delta.operazioni) && delta.operazioni.length > 0;
+  if (
+    delta.aggiungiRiga === undefined &&
+    delta.modificaRiga === undefined &&
+    delta.rimuoviRiga === undefined &&
+    delta.ordina === undefined &&
+    !hasRawOps
+  ) {
+    throw new CureEditError(
+      "delta_vuoto",
+      "Indica almeno una modifica: `aggiungiRiga`, `modificaRiga`, `rimuoviRiga`, `ordina` o `operazioni`.",
+    );
+  }
+
+  if (delta.operazioni?.some((item) => item.op === "cura.svuota")) {
+    throw new CureEditError(
+      "delta_svuota_vietato",
+      "`cura.svuota` non è ammesso in `modifica_cura`: usa `scrivi_cura` con `[{ op: \"cura.svuota\" }]` per aprire la card di conferma.",
+    );
+  }
+
+  let ops: CuraOperazione[] = stripReset(currentOps).map(cloneOp);
+
+  const findAddIndex = (id: string) =>
+    ops.findIndex((item) => item.op === "riga.aggiungi" && item.rowId === id);
+
+  const resolveOrigin = (id: string): "agente" | "motore" | null | undefined => {
+    if (findAddIndex(id) !== -1) return "agente";
+    const live = liveRowsById.get(id);
+    if (!live) return undefined;
+    if (live.origine === "motore") return "motore";
+    if (live.origine === "agente") return "agente";
+    return null;
+  };
+
+  if (delta.aggiungiRiga) {
+    const cleanName = validaNomeRiga(delta.aggiungiRiga.nome);
+    const cleanId =
+      delta.aggiungiRiga.rowId !== undefined
+        ? normalizeRowId(delta.aggiungiRiga.rowId)
+        : undefined;
+    if (cleanId && (findAddIndex(cleanId) !== -1 || liveRowsById.has(cleanId))) {
+      throw new CureEditError(
+        "delta_row_gia_esistente",
+        `La riga "${cleanId}" esiste già: usa \`modificaRiga\` per aggiornarla.`,
+      );
+    }
+    const semi = validateDeltaSeedArray(delta.aggiungiRiga.semi, "`aggiungiRiga.semi`");
+    ops.push({
+      op: "riga.aggiungi",
+      ...(cleanId ? { rowId: cleanId } : {}),
+      nome: cleanName,
+      semi,
+    });
+  }
+
+  if (delta.modificaRiga) {
+    const mod = delta.modificaRiga;
+    const cleanId = normalizeRowId(mod.rowId);
+    if (mod.nome === undefined && mod.semi === undefined && mod.acceso === undefined) {
+      throw new CureEditError(
+        "delta_vuoto",
+        "Indica almeno un campo in `modificaRiga`: `nome`, `semi` o `acceso`.",
+      );
+    }
+    const origin = resolveOrigin(cleanId);
+    if (origin === undefined) {
+      throw new CureEditError(
+        "delta_row_non_trovata",
+        `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+      );
+    }
+
+    if (mod.nome !== undefined) {
+      const cleanName = validaNomeRiga(mod.nome);
+      const addIdx = findAddIndex(cleanId);
+      if (addIdx !== -1) {
+        const existingAdd = ops[addIdx] as CuraOpAggiungi;
+        ops[addIdx] = { ...existingAdd, nome: cleanName };
+        ops = ops.filter(
+          (item) => !(item.op === "riga.rinomina" && item.rowId === cleanId),
+        );
+      } else {
+        ops = upsertOp(
+          ops,
+          { op: "riga.rinomina", rowId: cleanId, nome: cleanName },
+          (item) => item.op === "riga.rinomina" && item.rowId === cleanId,
+        );
+      }
+    }
+
+    if (mod.acceso !== undefined) {
+      if (typeof mod.acceso !== "boolean") {
+        throw new CureEditError(
+          "stato_invalido",
+          "Lo stato della riga deve essere acceso o spento.",
+        );
+      }
+      ops = upsertOp(
+        ops,
+        { op: "riga.stato", rowId: cleanId, acceso: mod.acceso },
+        (item) => item.op === "riga.stato" && item.rowId === cleanId,
+      );
+    }
+
+    if (mod.semi !== undefined) {
+      const newSemi = validateDeltaSeedArray(mod.semi, "`modificaRiga.semi`");
+      const addIdx = findAddIndex(cleanId);
+      if (addIdx !== -1) {
+        const existingAdd = ops[addIdx] as CuraOpAggiungi;
+        ops[addIdx] = { ...existingAdd, semi: newSemi };
+        ops = ops.filter((item) => !(item.op === "riga.semi" && item.rowId === cleanId));
+      } else if (origin === "motore") {
+        const typedNew = newSemi.map((s) => validaChiaveSemeTipizzata(s));
+        const live = liveRowsById.get(cleanId);
+        const currentKeys = live ? extractLiveRowSeedKeys(live) : [];
+        const currentSet = new Set(currentKeys);
+        const newSet = new Set(typedNew);
+        const aggiungi = typedNew.filter((k) => !currentSet.has(k));
+        const togli = currentKeys.filter((k) => !newSet.has(k));
+        ops = ops.filter(
+          (item) => !(item.op === "riga.semiMotore" && item.rowId === cleanId),
+        );
+        if (aggiungi.length > 0 || togli.length > 0) {
+          ops.push(buildSemiMotoreOp(cleanId, { aggiungi, togli }));
+        }
+      } else {
+        const live = liveRowsById.get(cleanId);
+        const currentKeys = live ? extractLiveRowSeedKeys(live) : [];
+        const currentSet = new Set(currentKeys);
+        const nextIds = new Set(
+          newSemi.map((s) => seedComparableIdentity(s, currentKeys)),
+        );
+        const aggiungi = newSemi.filter(
+          (s) => !currentSet.has(seedComparableIdentity(s, currentKeys)),
+        );
+        const togli = currentKeys.filter((k) => !nextIds.has(k));
+        ops = ops.filter((item) => !(item.op === "riga.semi" && item.rowId === cleanId));
+        if (aggiungi.length > 0 || togli.length > 0) {
+          ops.push({
+            op: "riga.semi",
+            rowId: cleanId,
+            ...(aggiungi.length > 0 ? { aggiungi } : {}),
+            ...(togli.length > 0 ? { togli } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  if (delta.rimuoviRiga) {
+    const cleanId = normalizeRowId(delta.rimuoviRiga.rowId);
+    const origin = resolveOrigin(cleanId);
+    if (origin === undefined) {
+      throw new CureEditError(
+        "delta_row_non_trovata",
+        `La riga "${cleanId}" non esiste nella cura né nell'istantanea viva: rileggi \`righe\` e \`cura\`.`,
+      );
+    }
+    if (origin === "motore") {
+      // Una riga del motore non si cancella: viene spenta tramite `riga.stato`.
+      ops = ops.filter((item) => !(item.op === "riga.togli" && item.rowId === cleanId));
+      ops = upsertOp(
+        ops,
+        { op: "riga.stato", rowId: cleanId, acceso: false },
+        (item) => item.op === "riga.stato" && item.rowId === cleanId,
+      );
+    } else {
+      ops = removeAgentRowOps(ops, cleanId);
+    }
+  }
+
+  if (hasRawOps) {
+    for (const rawOp of delta.operazioni!) {
+      const op = cloneOp(rawOp);
+      if (op.op === "riga.stato") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) => item.op === "riga.stato" && item.rowId === op.rowId,
+        );
+      } else if (op.op === "riga.rinomina") {
+        ops = upsertOp(
+          ops,
+          { op: "riga.rinomina", rowId: normalizeRowId(op.rowId), nome: validaNomeRiga(op.nome) },
+          (item) => item.op === "riga.rinomina" && item.rowId === op.rowId.trim(),
+        );
+      } else if (op.op === "riga.ordina") {
+        ops = upsertOp(ops, op, (item) => item.op === "riga.ordina");
+      } else if (op.op === "riga.semi") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) => item.op === "riga.semi" && item.rowId === op.rowId,
+        );
+      } else if (op.op === "riga.semiMotore") {
+        const cleanOp = buildSemiMotoreOp(op.rowId, {
+          aggiungi: op.aggiungi,
+          togli: op.togli,
+        });
+        ops = upsertOp(
+          ops,
+          cleanOp,
+          (item) => item.op === "riga.semiMotore" && item.rowId === cleanOp.rowId,
+        );
+      } else if (op.op === "riga.togli") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) => item.op === "riga.togli" && item.rowId === op.rowId,
+        );
+      } else if (op.op === "riga.aggiungi") {
+        if (op.rowId) {
+          ops = upsertOp(
+            ops,
+            op,
+            (item) => item.op === "riga.aggiungi" && item.rowId === op.rowId,
+          );
+        } else {
+          ops.push(op);
+        }
+      } else if (op.op === "riga.unisci") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) => item.op === "riga.unisci" && samePair(item.righe, op.righe),
+        );
+      } else if (op.op === "riga.sposta") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) =>
+            item.op === "riga.sposta" &&
+            item.da === op.da &&
+            item.a === op.a &&
+            String(item.seme) === String(op.seme),
+        );
+      } else if (op.op === "riga.separa") {
+        ops = upsertOp(
+          ops,
+          op,
+          (item) =>
+            item.op === "riga.separa" &&
+            item.rowId === op.rowId &&
+            item.nome === op.nome,
+        );
+      } else {
+        ops.push(op);
+      }
+    }
+  }
+
+  if (delta.ordina !== undefined) {
+    if (!Array.isArray(delta.ordina) || delta.ordina.length === 0) {
+      throw new CureEditError("ordine_vuoto", "Indica almeno una riga da ordinare.");
+    }
+    if (delta.ordina.length > CURA_MAX_ROWS) {
+      throw new CureEditError(
+        "limite_righe",
+        `L'ordine supera il limite massimo di ${CURA_MAX_ROWS} righe.`,
+      );
+    }
+    const seen = new Set<string>();
+    const cleanedIds: string[] = [];
+    for (const rawId of delta.ordina) {
+      const id = normalizeRowId(rawId);
+      if (seen.has(id)) {
+        throw new CureEditError(
+          "ordine_duplicato",
+          `La riga "${id}" compare più di una volta nell'ordine.`,
+        );
+      }
+      seen.add(id);
+      cleanedIds.push(id);
+    }
+    ops = upsertOp(
+      ops,
+      { op: "riga.ordina", ids: cleanedIds },
+      (item) => item.op === "riga.ordina",
+    );
+  }
+
+  assertOpsLimit(ops);
+  return ops;
 }

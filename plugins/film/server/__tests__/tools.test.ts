@@ -153,6 +153,7 @@ const READ_TOOLS = [
 ] as const;
 
 const WRITE_TOOLS = [
+  "modifica_cura",
   "scrivi_cura",
   "compila",
   "istantanee",
@@ -660,11 +661,11 @@ describe("plugin film — errori YACA leggibili e mai eccezioni (ticket 03)", ()
 });
 
 describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
-  test("schema scrivi_cura accetta tutte e 10 le operazioni e rifiuta campi/op non ammessi", () => {
+  test("schema scrivi_cura accetta tutte e 11 le operazioni e rifiuta campi/op non ammessi", () => {
     const h = createHarness({});
     const tool = h.byName.get("scrivi_cura")!;
 
-    const allTen = {
+    const allEleven = {
       expectedVersion: 2,
       operazioni: [
         { op: "riga.rinomina", rowId: "yaca_scifi_movie", nome: "Fantascienza" },
@@ -673,13 +674,21 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
         { op: "riga.aggiungi", rowId: "r_natale1", nome: "Film di Natale", semi: [603, 1399] },
         { op: "riga.togli", rowId: "r_vecchia" },
         { op: "riga.semi", rowId: "r_natale1", aggiungi: [27205], togli: [1399] },
+        { op: "riga.semiMotore", rowId: "yaca_scifi_movie", aggiungi: ["movie:27205"], togli: ["tv:1399"] },
         { op: "riga.sposta", seme: 603, da: "r_natale1", a: "yaca_scifi_movie" },
         { op: "riga.unisci", righe: ["yaca_a", "yaca_b"], nome: "Unite" },
         { op: "riga.separa", rowId: "yaca_scifi_movie", nome: "Nuova", semi: [603] },
         { op: "cura.svuota" },
       ],
     };
-    expect(Value.Check(tool.parameters, allTen)).toBe(true);
+    expect(Value.Check(tool.parameters, allEleven)).toBe(true);
+
+    // riga.semiMotore rifiuta numeri nudi
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: [{ op: "riga.semiMotore", rowId: "yaca_scifi_movie", aggiungi: [603] }],
+      }),
+    ).toBe(false);
 
     // Operazione sconosciuta
     expect(
