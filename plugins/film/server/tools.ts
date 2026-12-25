@@ -135,6 +135,9 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   valuta_cataloghi: "Valuto la qualità dei cataloghi...",
   attiva_catalogo: "Aggiorno il catalogo e compilo...",
   ordina_cataloghi: "Riordino i cataloghi e compilo...",
+  storico_cataloghi: "Leggo lo storico dei cataloghi...",
+  manifest_stremio: "Leggo il manifest Stremio di YACA...",
+  aggiorna_manifest_stremio: "Aggiorno il manifest Stremio...",
   catalogo_manuale: "Leggo i cataloghi manuali...",
   crea_catalogo_manuale: "Creo il catalogo manuale...",
   aggiorna_catalogo_manuale: "Aggiorno il catalogo manuale...",
@@ -174,8 +177,10 @@ const MAX_PREVIEW_BATCH_IDS = 10;
 const PREVIEW_BATCH_CONCURRENCY = 3;
 const DEFAULT_EVALUATE_SAMPLE = 10;
 const MAX_EVALUATE_SAMPLE = 20;
-const MAX_EVALUATE_CATALOGS = 20;
+const MAX_EVALUATE_CATALOGS = 30;
 const MAX_EVALUATE_EXAMPLES = 5;
+const DEFAULT_CATALOG_HISTORY_LIMIT = 20;
+const MAX_CATALOG_HISTORY_LIMIT = 50;
 const DEFAULT_EVALUATE_GROUPS: readonly YacaExploreGroupKey[] = [
   "suggerimenti",
   "watchlist",
@@ -1189,6 +1194,21 @@ const ReorderCatalogsParamsSchema = Type.Object({
   completo: OptionalCompleto,
   profileId: OptionalProfileId,
 });
+
+const CatalogHistoryParamsSchema = Type.Object({
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_CATALOG_HISTORY_LIMIT,
+      description: `Numero massimo di voci nello storico (default ${DEFAULT_CATALOG_HISTORY_LIMIT}, max ${MAX_CATALOG_HISTORY_LIMIT}).`,
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const ManifestStremioParamsSchema = Type.Object({});
+
+const RefreshManifestStremioParamsSchema = Type.Object({});
 
 const ManualCatalogTipoSchema = Type.Union(
   [
@@ -4041,6 +4061,7 @@ function compactExploreEntry(entry: YacaExploreEntry) {
   return {
     id: entry.id,
     nome: entry.nome,
+    ...(entry.descrizione ? { descrizione: entry.descrizione } : {}),
     tipo: entry.tipo,
     media: entry.media,
     stremioType: entry.stremioType,
@@ -7245,7 +7266,7 @@ export function createTools(
       name: "cataloghi",
       label: FILM_TOOL_LABELS.cataloghi!,
       description:
-        `Legge i cataloghi del profilo attivo raggruppati come Esplora (\`GET /api/profilo/cataloghi\`): \`suggerimenti\`, \`watchlist\`, \`creazioni\`, \`tutti\`, con \`id\`, \`nome\`, \`tipo\`, \`media\`, \`fonte\`, stato \`attivo\` e \`ordine\`. Supporta filtri opzionali \`q\` (cerca per nome o id su tutti i cataloghi), \`gruppo\` e \`soloAttivi\`, più paginazione per gruppo con \`offset\` (default 0) e \`limit\` (default ${MAX_CATALOGS_PER_GROUP}, max ${MAX_CATALOGS_LIMIT}) con \`totali\`, \`totaliDisponibili\` e \`troncato\`. I gruppi vuoti sono omessi.`,
+        `Legge i cataloghi del profilo attivo raggruppati come Esplora (\`GET /api/profilo/cataloghi\`): \`suggerimenti\`, \`watchlist\`, \`creazioni\`, \`tutti\`, con \`id\`, \`nome\`, \`descrizione\` (se presente sui preset), \`tipo\`, \`media\`, \`fonte\`, stato \`attivo\` e \`ordine\`. Espone anche \`attivi\` (stessa lista autorevole usata da \`attiva_catalogo\`/\`ordina_cataloghi\`), \`fissi\` (cataloghi di ricerca sempre presenti nel manifest, non disattivabili) e \`orfani\` (id attivi non risolvibili o non servibili). Supporta filtri opzionali \`q\` (cerca per nome o id su tutti i cataloghi), \`gruppo\` e \`soloAttivi\`, più paginazione per gruppo con \`offset\` (default 0) e \`limit\` (default ${MAX_CATALOGS_PER_GROUP}, max ${MAX_CATALOGS_LIMIT}) con \`totali\`, \`totaliDisponibili\` e \`troncato\`. I gruppi vuoti sono omessi.`,
       parameters: CatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CatalogsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -7274,7 +7295,8 @@ export function createTools(
               if (!needle) return true;
               return (
                 entry.nome.toLowerCase().includes(needle) ||
-                entry.id.toLowerCase().includes(needle)
+                entry.id.toLowerCase().includes(needle) ||
+                (entry.descrizione ? entry.descrizione.toLowerCase().includes(needle) : false)
               );
             });
             if (filtered.length === 0) continue;
@@ -7295,6 +7317,8 @@ export function createTools(
             tipo: explore.tipo,
             configVersion: explore.configVersion,
             attivi,
+            ...(explore.fissi !== undefined ? { fissi: explore.fissi } : {}),
+            ...(explore.orfani !== undefined ? { orfani: explore.orfani } : {}),
             offset,
             limit,
             totali,
@@ -7310,7 +7334,7 @@ export function createTools(
       name: "valuta_cataloghi",
       label: FILM_TOOL_LABELS.valuta_cataloghi!,
       description:
-        `Valuta la qualità di uno o più cataloghi Esplora prima di attivarli: chiama l'anteprima (riusando la deduzione automatica di \`type\` e la concorrenza limitata) e restituisce per ogni catalogo \`{ id, nome, totale?, votoMedio, quotaSotto7, quotaAnime, esempi: [{ titolo, anno, voto }] (fino a ${MAX_EVALUATE_EXAMPLES}), sovrapposizioneConRighe?, errore? }\`. Output compatto senza URL né token. Passa \`ids\` oppure \`gruppi\` (default: suggerimenti, watchlist, creazioni) e \`campione\` (1-${MAX_EVALUATE_SAMPLE}, default ${DEFAULT_EVALUATE_SAMPLE}).`,
+        `Valuta la qualità di uno o più cataloghi Esplora prima di attivarli: usa l'endpoint nativo \`POST /api/profilo/cataloghi/valuta\` (batch 1-${MAX_EVALUATE_CATALOGS}) con fallback automatico alle anteprime se l'endpoint non è disponibile. Restituisce per ogni catalogo \`{ id, nome, totale?, votoMedio, quotaSotto7, quotaAnime, esempi: [{ titolo, anno, voto }] (fino a ${MAX_EVALUATE_EXAMPLES}), sovrapposizioneConRighe?, errore? }\`. Output compatto senza URL né token. Passa \`ids\` oppure \`gruppi\` (default: suggerimenti, watchlist, creazioni) e \`campione\` (1-${MAX_EVALUATE_SAMPLE}, default ${DEFAULT_EVALUATE_SAMPLE}).`,
       parameters: EvaluateCatalogsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof EvaluateCatalogsParamsSchema>) {
         const profileId = params.profileId?.trim() || undefined;
@@ -7322,12 +7346,8 @@ export function createTools(
         );
 
         return runCall(async (instanceId) => {
-          const { explore, liveRows, index } = await loadCatalogPreviewContext(
-            yaca,
-            instanceId,
-            profileId,
-          );
-          const liveRowCardIds = collectLiveRowCardIds(liveRows);
+          const explore = await yaca.getExploreForInstance(instanceId, profileId).catch(() => null);
+          const index = buildCatalogPreviewIndex(explore, null);
 
           const targets: Array<{ id: string; nome?: string }> = [];
           const seen = new Set<string>();
@@ -7377,6 +7397,139 @@ export function createTools(
 
           const limitedTargets = targets.slice(0, MAX_EVALUATE_CATALOGS);
           if (targets.length > MAX_EVALUATE_CATALOGS) troncato = true;
+          const targetIds = limitedTargets.map((t) => t.id);
+          const nomeById = new Map<string, string>();
+          for (const t of limitedTargets) {
+            nomeById.set(t.id, t.nome ?? index.get(t.id)?.nome ?? t.id);
+          }
+
+          // Percorso nativo YACA v8 §4.18: una sola chiamata batch al posto di N anteprime.
+          try {
+            const nativeBody: Record<string, unknown> = { ids: targetIds };
+            if (profileId) nativeBody.profileId = profileId;
+            const nativeRaw = await yaca.requestForInstance(
+              instanceId,
+              "/api/profilo/cataloghi/valuta",
+              {
+                method: "POST",
+                body: JSON.stringify(nativeBody),
+              },
+            );
+            const nativeRec = asRecord(nativeRaw);
+            const rawValutazioni = Array.isArray(nativeRec.valutazioni)
+              ? nativeRec.valutazioni
+              : null;
+            if (rawValutazioni) {
+              const cataloghi = rawValutazioni.map((rawItem) => {
+                const item = asRecord(rawItem);
+                const id = asString(item.id) ?? "";
+                const nome = asString(item.nome) ?? nomeById.get(id) ?? id;
+                const errore = asString(item.errore);
+                if (errore) {
+                  return {
+                    ok: false,
+                    entry: {
+                      id,
+                      nome,
+                      votoMedio: null,
+                      quotaSotto7: null,
+                      quotaAnime: null,
+                      esempi: [],
+                      errore,
+                    },
+                  };
+                }
+                const esempi = Array.isArray(item.esempi)
+                  ? item.esempi.slice(0, MAX_EVALUATE_EXAMPLES).map((rawEx) => {
+                      const ex = asRecord(rawEx);
+                      const rawAnno = ex.anno ?? ex.year ?? "";
+                      const anno =
+                        typeof rawAnno === "string"
+                          ? rawAnno.trim().slice(0, 4)
+                          : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+                            ? String(rawAnno)
+                            : "";
+                      const rawVoto = ex.voto;
+                      const voto =
+                        typeof rawVoto === "number" && Number.isFinite(rawVoto) && rawVoto > 0
+                          ? rawVoto
+                          : null;
+                      return {
+                        titolo: asString(ex.titolo) ?? asString(ex.title) ?? "",
+                        anno,
+                        voto,
+                      };
+                    })
+                  : [];
+                const totale =
+                  typeof item.totale === "number" && Number.isFinite(item.totale)
+                    ? item.totale
+                    : undefined;
+                const votoMedio =
+                  typeof item.votoMedio === "number" && Number.isFinite(item.votoMedio)
+                    ? item.votoMedio
+                    : null;
+                const quotaSotto7 =
+                  typeof item.quotaSotto7 === "number" && Number.isFinite(item.quotaSotto7)
+                    ? item.quotaSotto7
+                    : null;
+                const quotaAnime =
+                  typeof item.quotaAnime === "number" && Number.isFinite(item.quotaAnime)
+                    ? item.quotaAnime
+                    : null;
+                const sovrapposizione =
+                  typeof item.sovrapposizioneConRighe === "number" &&
+                  Number.isFinite(item.sovrapposizioneConRighe)
+                    ? item.sovrapposizioneConRighe
+                    : undefined;
+                return {
+                  ok: true,
+                  entry: {
+                    id,
+                    nome,
+                    ...(totale !== undefined ? { totale } : {}),
+                    votoMedio,
+                    quotaSotto7,
+                    quotaAnime,
+                    esempi,
+                    ...(sovrapposizione !== undefined
+                      ? { sovrapposizioneConRighe: sovrapposizione }
+                      : {}),
+                  },
+                };
+              });
+              const ok = cataloghi.filter((o) => o.ok).length;
+              const profiloIdOut =
+                asString(nativeRec.profiloId) ?? (explore ? explore.profiloId : undefined);
+              return {
+                ...(profiloIdOut ? { profiloId: profiloIdOut } : {}),
+                campione,
+                totale: cataloghi.length,
+                ok,
+                errori: cataloghi.length - ok,
+                troncato,
+                tentativi: 1,
+                cataloghi: cataloghi.map((o) => o.entry),
+              };
+            }
+          } catch (err) {
+            const isMissingEndpoint =
+              err instanceof YacaApiError &&
+              (err.httpStatus === 404 ||
+                err.httpStatus === 405 ||
+                err.httpStatus === 501 ||
+                err.status === 404 ||
+                err.status === 405 ||
+                err.status === 501);
+            if (!isMissingEndpoint) {
+              throw err;
+            }
+          }
+
+          // Fallback per server YACA precedenti a v8 senza `/api/profilo/cataloghi/valuta`.
+          const liveRows = await fetchLiveRows(yaca, instanceId, profileId).catch(() => null);
+          const fallbackIndex = liveRows ? buildCatalogPreviewIndex(explore, liveRows) : index;
+          const liveRowCardIds = collectLiveRowCardIds(liveRows);
 
           const outcomes = await mapWithConcurrency(
             limitedTargets,
@@ -7385,7 +7538,7 @@ export function createTools(
               const preview = await executeCatalogIdPreview(yaca, instanceId, {
                 id: target.id,
                 profileId,
-                index,
+                index: fallbackIndex,
               });
               const nome = preview.nome ?? target.nome ?? target.id;
               if (!preview.ok) {
@@ -7554,10 +7707,13 @@ export function createTools(
 
         return runCall(async (instanceId) => {
           const profileId = params.profileId?.trim() || undefined;
-          // Legge l'ordine corrente per espandere eventuali liste parziali mantenendo
-          // in coda i cataloghi attivi non citati.
+          // Legge l'ordine corrente usando la lista autorevole `attivi` di YACA
+          // (con fallback sui gruppi) per espandere eventuali liste parziali.
           const explore = await yaca.getExploreForInstance(instanceId, profileId);
-          const attiviCorrenti = extractOrderedActiveCatalogIds(explore);
+          const attiviCorrenti =
+            explore.attivi !== undefined
+              ? explore.attivi
+              : extractOrderedActiveCatalogIds(explore);
           const attiviSet = new Set(attiviCorrenti);
           const nonAttivi = ids.filter((id) => !attiviSet.has(id));
           if (nonAttivi.length > 0) {
@@ -7588,6 +7744,140 @@ export function createTools(
               retryDelaysMs: compileRetryDelaysMs,
             },
           );
+        });
+      },
+    },
+
+    {
+      name: "storico_cataloghi",
+      label: FILM_TOOL_LABELS.storico_cataloghi!,
+      description:
+        `Legge lo storico delle modifiche ai cataloghi (\`GET /api/agent/v1/cataloghi/storico?limit=\`, max ${MAX_CATALOG_HISTORY_LIMIT}): attivazioni, riordini, riconciliazioni in compilazione e creazioni. Restituisce voci compatte \`[{ il, configVersion, origine, profilo, cambi: [{ id, da, a }] }]\` utili per l'audit.`,
+      parameters: CatalogHistoryParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof CatalogHistoryParamsSchema>) {
+        const limit = clampInt(
+          params.limit,
+          DEFAULT_CATALOG_HISTORY_LIMIT,
+          1,
+          MAX_CATALOG_HISTORY_LIMIT,
+        );
+        const profileId = params.profileId?.trim() || undefined;
+        return runCall(async (instanceId) => {
+          const qs = new URLSearchParams({ limit: String(limit) });
+          if (profileId) qs.set("profileId", profileId);
+          const raw = await yaca.requestForInstance(
+            instanceId,
+            `/api/agent/v1/cataloghi/storico?${qs.toString()}`,
+            { method: "GET" },
+          );
+          const rec = asRecord(raw);
+          const rawList = Array.isArray(raw)
+            ? raw
+            : Array.isArray(rec.storico)
+              ? rec.storico
+              : [];
+          const storico = rawList.slice(0, limit).map((entry) => {
+            const e = asRecord(entry);
+            const rawCambi = Array.isArray(e.cambi) ? e.cambi : [];
+            const cambi = rawCambi.map((c) => {
+              const cr = asRecord(c);
+              return {
+                id: asString(cr.id) ?? "",
+                da: cr.da ?? null,
+                a: cr.a ?? null,
+              };
+            });
+            return {
+              il: asString(e.il),
+              configVersion: asString(e.configVersion),
+              origine: asString(e.origine),
+              profilo: asString(e.profilo),
+              cambi,
+            };
+          });
+          return {
+            totale: storico.length,
+            storico,
+          };
+        });
+      },
+    },
+
+    {
+      name: "manifest_stremio",
+      label: FILM_TOOL_LABELS.manifest_stremio!,
+      description:
+        "Legge il manifest Stremio correntemente compilato da YACA (`GET /api/agent/v1/stremio/manifest`): `configVersion`, `versione`, `cataloghi` (`[{ id, type, nome }]`), `totale` (inclusi i fissi), `ultimaCompilazione`, `addonUrlHost` e `ultimoFetchClient` (se presente). Utile per diagnosticare «non vedo i cataloghi». Nessun URL con token.",
+      parameters: ManifestStremioParamsSchema,
+      async execute() {
+        return runCall(async (instanceId) => {
+          const raw = await yaca.requestForInstance(
+            instanceId,
+            "/api/agent/v1/stremio/manifest",
+            { method: "GET" },
+          );
+          const rec = asRecord(raw);
+          const cataloghi = Array.isArray(rec.cataloghi)
+            ? rec.cataloghi
+                .map((item) => {
+                  const c = asRecord(item);
+                  const id = asString(c.id);
+                  if (!id) return null;
+                  return {
+                    id,
+                    type: asString(c.type) ?? "movie",
+                    nome: asString(c.nome) ?? asString(c.name) ?? id,
+                  };
+                })
+                .filter((item): item is { id: string; type: string; nome: string } => item !== null)
+            : [];
+          const totale =
+            typeof rec.totale === "number" && Number.isFinite(rec.totale)
+              ? rec.totale
+              : cataloghi.length;
+          const rawHost = asString(rec.addonUrlHost);
+          const addonUrlHost = rawHost ? sanitizeAddonHost(rawHost) ?? extractSafeHost(rawHost) : null;
+          const ultimoFetchRaw = rec.ultimoFetchClient;
+          let ultimoFetchClient: { il: string | null; userAgent: string | null } | undefined;
+          if (ultimoFetchRaw && typeof ultimoFetchRaw === "object") {
+            const uf = asRecord(ultimoFetchRaw);
+            ultimoFetchClient = {
+              il: asString(uf.il),
+              userAgent: asString(uf.userAgent),
+            };
+          }
+          return {
+            configVersion: asString(rec.configVersion),
+            versione: asString(rec.versione),
+            cataloghi,
+            totale,
+            ultimaCompilazione: asString(rec.ultimaCompilazione),
+            addonUrlHost,
+            ...(ultimoFetchClient !== undefined ? { ultimoFetchClient } : {}),
+          };
+        });
+      },
+    },
+
+    {
+      name: "aggiorna_manifest_stremio",
+      label: FILM_TOOL_LABELS.aggiorna_manifest_stremio!,
+      description:
+        "Forza il refresh del manifest Stremio di YACA (`POST /api/agent/v1/stremio/manifest/refresh`): alza `configVersion` e riscrive l'addon nella collezione Stremio dell'account. Restituisce `{ configVersionPrima, configVersionDopo, riscritto }`. Azione diretta senza card HITL: usala su richiesta esplicita o dopo `manifest_stremio` per risolvere «non vedo i cataloghi».",
+      parameters: RefreshManifestStremioParamsSchema,
+      async execute() {
+        return runCall(async (instanceId) => {
+          const raw = await yaca.requestForInstance(
+            instanceId,
+            "/api/agent/v1/stremio/manifest/refresh",
+            { method: "POST" },
+          );
+          const rec = asRecord(raw);
+          return {
+            configVersionPrima: asString(rec.configVersionPrima),
+            configVersionDopo: asString(rec.configVersionDopo),
+            riscritto: Boolean(rec.riscritto),
+          };
         });
       },
     },

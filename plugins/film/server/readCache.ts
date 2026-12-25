@@ -39,6 +39,7 @@ const READ_ONLY_POST_PATHS = new Set<string>([
   "/api/configurazione/anteprima",
   "/api/agent/v1/explain",
   "/api/agent/v1/semi/dettagli",
+  "/api/profilo/cataloghi/valuta",
 ]);
 
 function splitPathname(pathname: string): { path: string; search: string } {
