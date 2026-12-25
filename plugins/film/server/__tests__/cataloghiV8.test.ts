@@ -356,6 +356,15 @@ describe("YACA v8 §4.18 — valuta_cataloghi nativo + fallback", () => {
                 id: "preset_2",
                 errore: "catalogo_sconosciuto",
               },
+              {
+                id: "preset_3",
+                totale: 20,
+                votoMedio: 7.9,
+                quotaSotto7: 0,
+                quotaAnime: 0,
+                // Formato reale YACA v8: array di stringhe (titoli)
+                esempi: ["Oppenheimer", "  Il robot selvaggio  ", ""],
+              },
             ],
           });
         }
@@ -365,8 +374,8 @@ describe("YACA v8 §4.18 — valuta_cataloghi nativo + fallback", () => {
 
     const res = await h.run("valuta_cataloghi", { ids: ids30, profileId: "p_gen" });
     expect(res.data.profiloId).toBe("p_gen");
-    expect(res.data.totale).toBe(2);
-    expect(res.data.ok).toBe(1);
+    expect(res.data.totale).toBe(3);
+    expect(res.data.ok).toBe(2);
     expect(res.data.errori).toBe(1);
     expect(res.data.tentativi).toBe(1);
     const cataloghi = res.data.cataloghi as Array<Record<string, unknown>>;
@@ -387,6 +396,18 @@ describe("YACA v8 §4.18 — valuta_cataloghi nativo + fallback", () => {
       quotaAnime: null,
       esempi: [],
       errore: "catalogo_sconosciuto",
+    });
+    expect(cataloghi[2]).toEqual({
+      id: "preset_3",
+      nome: "preset_3",
+      totale: 20,
+      votoMedio: 7.9,
+      quotaSotto7: 0,
+      quotaAnime: 0,
+      esempi: [
+        { titolo: "Oppenheimer", anno: "", voto: null },
+        { titolo: "Il robot selvaggio", anno: "", voto: null },
+      ],
     });
     expect(h.calls.some((c) => c.path === "/api/configurazione/anteprima")).toBe(false);
     expect(isWriteInvalidatingRequest("POST", "/api/profilo/cataloghi/valuta")).toBe(false);

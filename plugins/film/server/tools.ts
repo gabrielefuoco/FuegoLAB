@@ -7440,26 +7440,36 @@ export function createTools(
                   };
                 }
                 const esempi = Array.isArray(item.esempi)
-                  ? item.esempi.slice(0, MAX_EVALUATE_EXAMPLES).map((rawEx) => {
-                      const ex = asRecord(rawEx);
-                      const rawAnno = ex.anno ?? ex.year ?? "";
-                      const anno =
-                        typeof rawAnno === "string"
-                          ? rawAnno.trim().slice(0, 4)
-                          : typeof rawAnno === "number" && Number.isFinite(rawAnno)
-                            ? String(rawAnno)
-                            : "";
-                      const rawVoto = ex.voto;
-                      const voto =
-                        typeof rawVoto === "number" && Number.isFinite(rawVoto) && rawVoto > 0
-                          ? rawVoto
-                          : null;
-                      return {
-                        titolo: asString(ex.titolo) ?? asString(ex.title) ?? "",
-                        anno,
-                        voto,
-                      };
-                    })
+                  ? item.esempi
+                      .slice(0, MAX_EVALUATE_EXAMPLES)
+                      .map((rawEx) => {
+                        if (typeof rawEx === "string") {
+                          return {
+                            titolo: rawEx.trim(),
+                            anno: "",
+                            voto: null,
+                          };
+                        }
+                        const ex = asRecord(rawEx);
+                        const rawAnno = ex.anno ?? ex.year ?? "";
+                        const anno =
+                          typeof rawAnno === "string"
+                            ? rawAnno.trim().slice(0, 4)
+                            : typeof rawAnno === "number" && Number.isFinite(rawAnno)
+                              ? String(rawAnno)
+                              : "";
+                        const rawVoto = ex.voto;
+                        const voto =
+                          typeof rawVoto === "number" && Number.isFinite(rawVoto) && rawVoto > 0
+                            ? rawVoto
+                            : null;
+                        return {
+                          titolo: asString(ex.titolo) ?? asString(ex.title) ?? "",
+                          anno,
+                          voto,
+                        };
+                      })
+                      .filter((ex) => ex.titolo.length > 0)
                   : [];
                 const totale =
                   typeof item.totale === "number" && Number.isFinite(item.totale)
