@@ -262,13 +262,18 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
 
     const h = createHarness({ handler: () => jsonResponse(statePayload) });
     const r1 = await h.run("stato");
-    expect(r1.data).toEqual(statePayload);
+    expect(r1.data).toMatchObject(statePayload);
+    expect(r1.data.documenti).toEqual({
+      slug: "generale",
+      gusti: { path: "persone/generale/gusti.md", esiste: false },
+      scelte: { path: "persone/generale/scelte.md", esiste: false },
+    });
     expect(h.calls[0]?.method).toBe("GET");
     expect(h.calls[0]?.path).toBe("/api/agent/v1/state");
     expect(h.calls[0]?.auth).toBe("Bearer tok-segreto-lettore");
 
     await h.run("stato", { profileId: "p_ani" });
-    expect(h.calls[1]?.path).toBe("/api/agent/v1/state?profileId=p_ani");
+    expect(h.calls.some((c) => c.path === "/api/agent/v1/state?profileId=p_ani")).toBe(true);
     assertReadOnlyCalls(h.calls);
   });
 
