@@ -2349,6 +2349,174 @@ function diffRowsDelta(
   return changed;
 }
 
+type DeltaRowModifica =
+  | "aggiunta"
+  | "rinomina"
+  | "semi"
+  | "stato"
+  | "ordine"
+  | "rimozione";
+
+interface DeltaModifiedRow {
+  rowId: string | null;
+  nome: string | null;
+  modifiche: DeltaRowModifica[];
+}
+
+/**
+ * Calcola le righe toccate esplicitamente dal delta di `modifica_cura` partendo dalle
+ * operazioni richieste, non dal diff di compilazione.
+ *
+ * Perché: `/compile` può modificare anche righe non toccate dal delta (nuovi segnali,
+ * rigenerazioni motore). Separare le due liste permette all'agente di riportare all'utente
+ * solo le modifiche che ha davvero applicato.
+ */
+function calcolaRigheModificateDalDelta(
+  delta: CuraDeltaInput,
+  beforeById: ReadonlyMap<string, Record<string, unknown>>,
+  currentOps: readonly CuraOperazione[],
+  afterEntries: readonly unknown[] = [],
+): DeltaModifiedRow[] {
+  const byKey = new Map<
+    string,
+    { rowId: string | null; nome: string | null; modifiche: Set<DeltaRowModifica> }
+  >();
+  const order: string[] = [];
+
+  const getRowName = (rowId: string): string | null => {
+    const live = beforeById.get(rowId);
+    const liveName = live ? asString(live.nome) : null;
+    if (liveName) return liveName;
+    for (let i = currentOps.length - 1; i >= 0; i -= 1) {
+      const op = currentOps[i]!;
+      if (op.op === "riga.rinomina" && op.rowId === rowId) return op.nome;
+      if (op.op === "riga.aggiungi" && op.rowId === rowId) return op.nome;
+    }
+    return null;
+  };
+
+  const resolveOrigin = (rowId: string): "agente" | "motore" | null => {
+    if (currentOps.some((op) => op.op === "riga.aggiungi" && op.rowId === rowId)) {
+      return "agente";
+    }
+    const live = beforeById.get(rowId);
+    if (!live) return null;
+    if (live.origine === "motore") return "motore";
+    if (live.origine === "agente") return "agente";
+    return null;
+  };
+
+  const resolveGeneratedRowId = (nome: string): string | null => {
+    const normalized = nome.trim();
+    if (!normalized) return null;
+    for (const entry of afterEntries) {
+      const row = asRecord(entry);
+      const id = asString(row.rowId);
+      if (!id || beforeById.has(id)) continue;
+      if (asString(row.nome) === normalized) return id;
+    }
+    return null;
+  };
+
+  const record = (
+    rowId: string | null,
+    nome: string | null,
+    ...mods: DeltaRowModifica[]
+  ) => {
+    const key = rowId ? `id:${rowId}` : `new:${nome ?? ""}`;
+    let entry = byKey.get(key);
+    if (!entry) {
+      entry = {
+        rowId,
+        nome: nome ?? (rowId ? getRowName(rowId) : null),
+        modifiche: new Set(),
+      };
+      byKey.set(key, entry);
+      order.push(key);
+    } else {
+      if (nome !== null) entry.nome = nome;
+      else if (entry.nome === null && rowId) entry.nome = getRowName(rowId);
+    }
+    for (const mod of mods) entry.modifiche.add(mod);
+  };
+
+  if (delta.aggiungiRiga) {
+    const nome = delta.aggiungiRiga.nome.trim();
+    const rowId = delta.aggiungiRiga.rowId?.trim() || resolveGeneratedRowId(nome);
+    record(rowId, nome, "aggiunta");
+  }
+
+  if (delta.modificaRiga) {
+    const mod = delta.modificaRiga;
+    const rowId = mod.rowId.trim();
+    const mods: DeltaRowModifica[] = [];
+    if (mod.nome !== undefined) mods.push("rinomina");
+    if (mod.semi !== undefined) mods.push("semi");
+    if (mod.acceso !== undefined) mods.push("stato");
+    if (mods.length > 0) {
+      record(rowId, mod.nome !== undefined ? mod.nome.trim() : null, ...mods);
+    }
+  }
+
+  if (delta.rimuoviRiga) {
+    const rowId = delta.rimuoviRiga.rowId.trim();
+    // Su una riga del motore `rimuoviRiga` viene tradotto in `riga.stato acceso: false`.
+    const mod: DeltaRowModifica =
+      resolveOrigin(rowId) === "motore" ? "stato" : "rimozione";
+    record(rowId, null, mod);
+  }
+
+  if (Array.isArray(delta.operazioni)) {
+    for (const op of delta.operazioni) {
+      if (op.op === "riga.aggiungi") {
+        const nome = op.nome.trim();
+        const rowId = op.rowId?.trim() || resolveGeneratedRowId(nome);
+        record(rowId, nome, "aggiunta");
+      } else if (op.op === "riga.rinomina") {
+        record(op.rowId.trim(), op.nome.trim(), "rinomina");
+      } else if (op.op === "riga.stato") {
+        record(op.rowId.trim(), null, "stato");
+      } else if (op.op === "riga.semi" || op.op === "riga.semiMotore") {
+        record(op.rowId.trim(), null, "semi");
+      } else if (op.op === "riga.togli") {
+        const rowId = op.rowId.trim();
+        const mod: DeltaRowModifica =
+          resolveOrigin(rowId) === "motore" ? "stato" : "rimozione";
+        record(rowId, null, mod);
+      } else if (op.op === "riga.ordina") {
+        for (const id of op.ids) {
+          record(id.trim(), null, "ordine");
+        }
+      } else if (op.op === "riga.sposta") {
+        record(op.da.trim(), null, "semi");
+        record(op.a.trim(), null, "semi");
+      } else if (op.op === "riga.unisci") {
+        record(op.righe[0].trim(), op.nome.trim(), "rinomina", "semi");
+        record(op.righe[1].trim(), null, "rimozione");
+      } else if (op.op === "riga.separa") {
+        const nome = op.nome.trim();
+        record(op.rowId.trim(), null, "semi");
+        record(resolveGeneratedRowId(nome), nome, "aggiunta");
+      }
+    }
+  }
+
+  if (delta.ordina !== undefined) {
+    for (const id of delta.ordina) {
+      record(id.trim(), null, "ordine");
+    }
+  }
+
+  return order.map((key) => {
+    const entry = byKey.get(key)!;
+    return {
+      rowId: entry.rowId,
+      nome: entry.nome,
+      modifiche: Array.from(entry.modifiche),
+    };
+  });
+}
+
 function extractSegnaliDopo(payload: Record<string, unknown>): number | undefined {
   return typeof payload.segnaliDopo === "number" && Number.isFinite(payload.segnaliDopo)
     ? payload.segnaliDopo
@@ -4038,7 +4206,7 @@ export function createTools(
       name: "modifica_cura",
       label: FILM_TOOL_LABELS.modifica_cura!,
       description:
-        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma.",
+        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma. L'esito distingue `righeModificateDalDelta` (calcolato dalle operazioni del delta) da `righeCambiateCompilazione` (diff completo del `/compile`): riporta all'utente solo le righeModificateDalDelta; le altre sono effetto della compilazione.",
       parameters: DeltaCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeltaCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4222,6 +4390,7 @@ export function createTools(
           let curePayload: Record<string, unknown>;
           let finalOps = firstBuilt.ops;
           let beforeById = initial.rowsById;
+          let beforeOps = initial.currentOps;
 
           try {
             curePayload = await sendPut(finalOps, firstExpectedVersion);
@@ -4273,6 +4442,7 @@ export function createTools(
               }
               finalOps = retryBuilt.ops;
               beforeById = fresh.rowsById;
+              beforeOps = fresh.currentOps;
               try {
                 curePayload = await sendPut(finalOps, fresh.version);
               } catch (retryErr) {
@@ -4344,6 +4514,14 @@ export function createTools(
           }
 
           const compilePayload = compiled.payload;
+          const afterRows = Array.isArray(compilePayload.righe) ? compilePayload.righe : [];
+          const righeModificateDalDelta = calcolaRigheModificateDalDelta(
+            delta,
+            beforeById,
+            beforeOps,
+            afterRows,
+          );
+          const righeCambiateCompilazione = diffRowsDelta(beforeById, afterRows);
           const orderCheck =
             requestedOrder !== null
               ? verifyRequestedOrder(
@@ -4374,6 +4552,8 @@ export function createTools(
               ritentativi,
               tentativi: compiled.tentativi,
               cura: savedCure,
+              righeModificateDalDelta,
+              righeCambiateCompilazione,
               righeMotore: engineCheck.righeMotore,
               ...(warnings.length > 0
                 ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
@@ -4419,9 +4599,8 @@ export function createTools(
             tentativi: compiled.tentativi,
             totaleRighe: compileDelta.totaleRighe,
             troncato: compileDelta.troncato,
-            ...("righeCambiate" in compileDelta
-              ? { righeCambiate: compileDelta.righeCambiate }
-              : { righe: compileDelta.righe }),
+            righeModificateDalDelta,
+            righeCambiateCompilazione,
             righeMotore: engineCheck.righeMotore,
             ...(warnings.length > 0
               ? { avviso: engineCheck.avviso ?? orderCheck?.avviso, avvisi: warnings }
