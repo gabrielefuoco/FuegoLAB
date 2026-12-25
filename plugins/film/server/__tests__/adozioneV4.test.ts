@@ -374,4 +374,139 @@ describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
     expect(String(modRes.message)).toContain("scritta dal pannello");
     expect(putCount).toBe(1);
   });
+
+  test("analizza_home vincoli: ['no anime'] + dettagliSemi usa una sola batch POST /semi/dettagli senza raffica /meta/", async () => {
+    const batchCalls: string[][] = [];
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({
+          righe: [
+            {
+              rowId: "r_row",
+              nome: "Sci-Fi",
+              origine: "motore",
+              stato: "accesa",
+              medium: "movie",
+              semi: [603],
+              semiChiavi: ["movie:603"],
+              titoli: [{ key: "movie:27205", tmdbId: 27205, medium: "movie" }],
+            },
+          ],
+        });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/seeds") {
+        return jsonResponse({
+          semi: [
+            { tmdbId: 603, medium: "movie", chiave: "movie:603", titolo: "Matrix", tipo: "loved", at: null },
+            { tmdbId: 1429, medium: "series", chiave: "tv:1429", titolo: "Attack on Titan", tipo: "watched", at: null },
+            { tmdbId: 1396, medium: "series", chiave: "tv:1396", titolo: "Breaking Bad", tipo: "watched", at: null },
+          ],
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/semi/dettagli") {
+        const body = call.body as { chiavi: string[] };
+        batchCalls.push(body.chiavi);
+        return jsonResponse({
+          dettagli: body.chiavi.map((chiave) => ({
+            chiave,
+            tmdbId: Number(chiave.split(":")[1]),
+            medium: chiave.startsWith("tv:") ? "series" : "movie",
+            titolo: chiave === "tv:1429" ? "Attack on Titan" : chiave === "tv:1396" ? "Breaking Bad" : "Matrix",
+            generi: chiave === "tv:1429" ? ["Animation", "Action"] : ["Drama"],
+            anno: 2013,
+            voto: 8.5,
+            anime: chiave === "tv:1429",
+            trovato: true,
+          })),
+        });
+      }
+      if (call.method === "GET" && call.path === "/api/profilo") {
+        throw new Error("Non deve chiamare /api/profilo quando /semi/dettagli risolve tutto");
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const data = await h.run("analizza_home", {
+      dettagliSemi: true,
+      vincoli: ["no anime"],
+    });
+    expect(batchCalls).toHaveLength(1);
+    expect(batchCalls[0]!.sort()).toEqual(["movie:603", "tv:1396", "tv:1429"]);
+    const metaCalls = h.calls.filter((c) => c.path.includes("/meta/"));
+    expect(metaCalls).toHaveLength(0);
+
+    const esclusi = data.esclusiDaVincolo as Array<{ chiave: string }>;
+    expect(esclusi.map((e) => e.chiave)).toEqual(["tv:1429"]);
+    const scoperti = data.semiScoperti as Array<{ chiave: string }>;
+    expect(scoperti.map((s) => s.chiave)).toEqual(["tv:1396"]);
+  });
+
+  test("riaccensione esplicita di riga motore presente in righeMotore.riattivate nativo non genera falso avviso", async () => {
+    const h = createHarness((call) => {
+      if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
+        return jsonResponse({
+          righe: [
+            {
+              rowId: "yaca_eng1_series",
+              nome: "Isekai",
+              origine: "motore",
+              stato: "spenta",
+              medium: "series",
+              semi: [1429],
+              semiChiavi: ["tv:1429"],
+              titoli: [],
+            },
+          ],
+        });
+      }
+      if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 1,
+          operazioni: [{ op: "riga.stato", rowId: "yaca_eng1_series", acceso: false }],
+        });
+      }
+      if (call.method === "PUT" && call.path === "/api/agent/v1/cure") {
+        return jsonResponse({
+          versione: 2,
+          operazioni: [{ op: "riga.stato", rowId: "yaca_eng1_series", acceso: true }],
+        });
+      }
+      if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
+        return jsonResponse({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_2" },
+          id: "ist_2",
+          creataIl: "2026-12-25T12:00:00.000Z",
+          durataMs: 900,
+          righe: [
+            {
+              rowId: "yaca_eng1_series",
+              nome: "Isekai",
+              ordine: 1,
+              origine: "motore",
+              stato: "accesa",
+              medium: "series",
+              semi: [1429],
+              semiChiavi: ["tv:1429"],
+              titoli: [],
+            },
+          ],
+          righeMotore: {
+            aggiunte: [],
+            rimosse: [],
+            riattivate: [{ rowId: "yaca_eng1_series", nome: "Isekai" }],
+            spente: [],
+          },
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+
+    const res = await h.run("modifica_cura", {
+      modificaRiga: { rowId: "yaca_eng1_series", acceso: true },
+    });
+    expect(res.status).toBe("ok");
+    expect(res.avviso).toBeUndefined();
+    const rm = res.righeMotore as { riattivate: unknown[] };
+    expect(rm.riattivate).toEqual([]);
+  });
 });

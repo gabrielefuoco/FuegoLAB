@@ -671,7 +671,9 @@ export function verifyEngineRowsAfterCompile(params: {
     }
   }
 
-  const riattivate: EngineRowRef[] = nativeRiattivate ? [...nativeRiattivate] : [];
+  const riattivate: EngineRowRef[] = nativeRiattivate
+    ? nativeRiattivate.filter((ref) => !explicitlyTurnedOnIds.has(ref.rowId))
+    : [];
   if (!nativeRiattivate && beforeById) {
     for (const [id, beforeRow] of beforeEngineById.entries()) {
       const afterRow = afterEngineById.get(id);

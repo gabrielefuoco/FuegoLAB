@@ -3796,9 +3796,43 @@ export function createTools(
             }
           };
 
+          // Cache condivisa di chiamata per `POST /api/agent/v1/semi/dettagli` (YACA v4 §4.5b)
+          // tra vincolo «no anime» e `dettagliSemi`, così si evita sia la doppia chiamata sia
+          // la raffica di `GET /meta/` sui semi scoperti.
+          const batchDetailsMap = new Map<string, SeedAuditDetail>();
+          const batchRequestedKeys = new Set<string>();
+          const loadBatchSeedDetails = async (keys: readonly string[]) => {
+            const pending = keys.filter((k) => {
+              const lower = k.toLowerCase();
+              if (batchRequestedKeys.has(lower)) return false;
+              batchRequestedKeys.add(lower);
+              return parseChiaveSeme(k) !== null;
+            });
+            if (pending.length === 0) return;
+            try {
+              const batchItems = await yaca.getSeedDetailsBatchForInstance(
+                instanceId,
+                pending,
+              );
+              for (const item of batchItems) {
+                if (!item.trovato) continue;
+                batchDetailsMap.set(item.chiave, {
+                  chiave: item.chiave,
+                  titolo: item.titolo,
+                  anno: item.anno,
+                  generi: item.generi,
+                  medium: item.medium,
+                  anime: item.anime,
+                });
+              }
+            } catch {
+              // Se l'endpoint batch non è disponibile o fallisce, il chiamante ripiega su `detail`.
+            }
+          };
+
           // Riconoscimento anime per il vincolo «no anime» sui semi positivi scoperti:
-          // prima usa i metadati locali (`anime` / `generi`), poi il dettaglio cached
-          // con concorrenza limitata se il metadato manca.
+          // prima usa i metadati locali (`anime` / `generi`), poi `POST /semi/dettagli`
+          // in blocco, e solo per eventuali mancanti il dettaglio cached.
           const animeEsclusi = new Map<string, string>();
           if (noAnimeConstraint !== null) {
             const coveredKeys = new Set<string>();
@@ -3815,7 +3849,7 @@ export function createTools(
               }
             }
 
-            const toCheck: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            const pendingCandidates: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
             const seenCheck = new Set<string>();
             for (const seed of seeds) {
               if (seed.tipo === "negative") continue;
@@ -3837,9 +3871,36 @@ export function createTools(
               const medium: FilmMedium | null =
                 parsed?.medium ?? normalizeFilmMedium(seed.medium);
               if (!medium || seenCheck.has(key)) continue;
-              if (toCheck.length >= MAX_ANALYSIS_SEED_DETAILS) continue;
               seenCheck.add(key);
-              toCheck.push({ key: key.toLowerCase(), tmdbId: seed.tmdbId, medium });
+              pendingCandidates.push({ key: key.toLowerCase(), tmdbId: seed.tmdbId, medium });
+            }
+
+            // Se è richiesto anche `dettagliSemi`, uniamo le chiavi delle righe in una sola batch call.
+            const keysForBatch = pendingCandidates.map((item) => item.key);
+            if (params.dettagliSemi === true) {
+              for (const entry of rawRows) {
+                const row = asRecord(entry);
+                const stato = asString(row.stato) ?? "accesa";
+                if (!includiSpente && stato === "spenta") continue;
+                for (const k of normalizzaSemiChiavi(row)) {
+                  if (k) keysForBatch.push(k);
+                }
+              }
+            }
+            await loadBatchSeedDetails(keysForBatch);
+
+            const toCheck: Array<{ key: string; tmdbId: number; medium: FilmMedium }> = [];
+            for (const item of pendingCandidates) {
+              const batched = batchDetailsMap.get(item.key);
+              if (batched) {
+                if (batched.anime === true || hasAnimeGenre(batched.generi)) {
+                  animeEsclusi.set(item.key, `vincolo: ${noAnimeConstraint}`);
+                }
+                continue;
+              }
+              if (toCheck.length < MAX_ANALYSIS_SEED_DETAILS) {
+                toCheck.push(item);
+              }
             }
 
             const checked = await mapWithConcurrency(
@@ -3895,25 +3956,12 @@ export function createTools(
 
             const resolvedMap = new Map<string, SeedAuditDetail>();
 
-            // Fonte primaria YACA v4: `POST /api/agent/v1/semi/dettagli` in chunk da ≤100 chiavi.
-            try {
-              const batchItems = await yaca.getSeedDetailsBatchForInstance(
-                instanceId,
-                uniqueKeys,
-              );
-              for (const item of batchItems) {
-                if (!item.trovato) continue;
-                resolvedMap.set(item.chiave, {
-                  chiave: item.chiave,
-                  titolo: item.titolo,
-                  anno: item.anno,
-                  generi: item.generi,
-                  medium: item.medium,
-                  anime: item.anime,
-                });
-              }
-            } catch {
-              // Se l'endpoint batch non è disponibile o fallisce, ripiega sotto sulla cache locale di `detail`.
+            // Riusa la cache batch condivisa col vincolo «no anime» (`POST /api/agent/v1/semi/dettagli`
+            // in chunk da ≤100 chiavi); carica solo le eventuali chiavi non ancora chieste.
+            await loadBatchSeedDetails(uniqueKeys);
+            for (const key of uniqueKeys) {
+              const batched = batchDetailsMap.get(key.toLowerCase()) ?? batchDetailsMap.get(key);
+              if (batched) resolvedMap.set(key, batched);
             }
 
             const missingKeys = uniqueKeys.filter((key) => !resolvedMap.has(key));
