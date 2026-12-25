@@ -82,10 +82,12 @@ import {
   YacaApiError,
   isYacaProfileTipo,
   normalizzaSemiChiavi,
+  normalizeYacaIgnorati,
   normalizeYacaSeeds,
   type YacaClient,
   type YacaExploreEntry,
   type YacaExploreGroupKey,
+  type YacaIgnorato,
   type YacaSeed,
 } from "./yacaClient";
 
@@ -124,6 +126,9 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   torna_istantanea: "Ripristino l'istantanea precedente...",
   segna_gusto: "Registro il segnale...",
   togli_gusto: "Rimuovo il segnale...",
+  ignora_seme: "Ignoro il seme...",
+  togli_ignora_seme: "Ripristino il seme ignorato...",
+  override_medium_seme: "Correggo il medium del seme...",
   profili: "Leggo i profili dell'account...",
   crea_profilo: "Creo il profilo...",
   rinomina_profilo: "Rinomino il profilo...",
@@ -165,6 +170,8 @@ const MAX_CATALOGS_LIMIT = 200;
 const MAX_MANUAL_CATALOG_TITLES = 200;
 const MAX_MANUAL_CATALOG_NAME_CHARS = 80;
 const MAX_LIBRARY_ITEMS = 60;
+const MAX_SUSPICIOUS_LIBRARY_EXAMPLES = 5;
+const MAX_IGNORATI = 20;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
 const MAX_ANALYSIS_PAIRS = 15;
 const MAX_ANALYSIS_EXAMPLES = 3;
@@ -823,6 +830,74 @@ const RemoveSignalParamsSchema = Type.Object({
   profileId: OptionalProfileId,
 });
 
+const IgnoreSeedParamsSchema = Type.Object({
+  chiave: Type.String({
+    minLength: 1,
+    maxLength: 64,
+    description:
+      "Chiave canonica tipizzata del seme da ignorare (`movie:<id>` oppure `tv:<id>`, es. `tv:12477`). Mai un numero nudo, `series:` o valori non canonici.",
+  }),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile dell'esclusione (es. 'risolto sul medium sbagliato').",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
+const UnignoreSeedParamsSchema = Type.Object({
+  chiave: Type.String({
+    minLength: 1,
+    maxLength: 64,
+    description:
+      "Chiave canonica tipizzata del seme da ripristinare (`movie:<id>` oppure `tv:<id>`, es. `tv:12477`).",
+  }),
+  profileId: OptionalProfileId,
+});
+
+const OverrideSeedMediumParamsSchema = Type.Object({
+  da: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Forma 1 ({ da, a }): chiave canonica sorgente errata (`movie:<id>` oppure `tv:<id>`).",
+    }),
+  ),
+  a: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Forma 1 ({ da, a }): chiave canonica corretta di destinazione (`movie:<id>` oppure `tv:<id>`).",
+    }),
+  ),
+  chiave: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 64,
+      description:
+        "Forma 2 ({ chiave, medium }): chiave canonica sorgente (`movie:<id>` oppure `tv:<id>`).",
+    }),
+  ),
+  medium: Type.Optional(
+    Type.Union([Type.Literal("movie"), Type.Literal("series"), Type.Literal("tv")], {
+      description:
+        "Forma 2 ({ chiave, medium }): medium corretto (`movie`, `series` o `tv`).",
+    }),
+  ),
+  motivo: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 240,
+      description: "Motivo leggibile della correzione.",
+    }),
+  ),
+  profileId: OptionalProfileId,
+});
+
 const ProfilesParamsSchema = Type.Object({});
 
 const YacaProfileTipoSchema = Type.Union([
@@ -1290,15 +1365,66 @@ function resolveProfileDocuments(
  * in un post `film.voti` aperto dello stesso profilo (tranne il turno corrente, gestito
  * dalla deduplica per chiave in `proponi_voti`). Usato sia da `stato` sia da `proponi_voti`.
  */
+/**
+ * Valida una chiave seme canonica `movie:<id>` | `tv:<id>` (rifiuto locale esplicito su
+ * numeri nudi, `series:<id>`, maiuscole o id non numerici).
+ */
+function validateCanonicalSeedKey(
+  raw: unknown,
+  fieldName = "chiave",
+): { ok: true; chiave: string } | { ok: false; error: ReturnType<typeof textResult> } {
+  if (typeof raw !== "string") {
+    return {
+      ok: false,
+      error: textResult({
+        status: "error",
+        code: "richiesta_non_valida",
+        message: `Il campo \`${fieldName}\` deve essere una chiave canonica \`movie:<id>\` o \`tv:<id>\` (non un numero nudo).`,
+      }),
+    };
+  }
+  const trimmed = raw.trim();
+  const parsed = parseChiaveSeme(trimmed);
+  if (!parsed) {
+    return {
+      ok: false,
+      error: textResult({
+        status: "error",
+        code: "richiesta_non_valida",
+        message: `Valore non valido per \`${fieldName}\`: "${trimmed}". Usa solo chiavi canoniche \`movie:<id>\` o \`tv:<id>\` (es. \`tv:12477\`).`,
+      }),
+    };
+  }
+  return { ok: true, chiave: chiaveSeme(parsed.medium, parsed.tmdbId) };
+}
+
+/** Esclude dai semi normalizzati eventuali chiavi presenti in `ignorati` (difesa in profondità). */
+function filterIgnoredSeeds(seeds: YacaSeed[], ignorati: readonly YacaIgnorato[]): YacaSeed[] {
+  if (ignorati.length === 0) return seeds;
+  const ignoredKeys = new Set(ignorati.map((entry) => entry.chiave.toLowerCase()));
+  return seeds.filter((seed) => {
+    const key =
+      seed.chiave ??
+      (seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : undefined);
+    if (!key) return true;
+    return !ignoredKeys.has(key.toLowerCase());
+  });
+}
+
 function collectUnvotedWatchedSeeds(
   rawSeeds: unknown,
   params: {
     profileId: string | undefined;
     ctx: ToolContext;
     database?: HitlDatabase;
+    ignorati?: unknown;
   },
 ): { seeds: YacaSeed[]; excludedCount: number } {
-  const seeded = normalizeYacaSeeds(Array.isArray(rawSeeds) ? rawSeeds : []);
+  const ignorati = normalizeYacaIgnorati(params.ignorati);
+  const seeded = filterIgnoredSeeds(
+    normalizeYacaSeeds(Array.isArray(rawSeeds) ? rawSeeds : []),
+    ignorati,
+  );
 
   // `/seeds` riporta il segnale più forte per `tmdbId`: `watched` significa visto e non ancora votato.
   const watched = seeded
@@ -2481,8 +2607,11 @@ function compactExploreEntry(entry: YacaExploreEntry) {
 function compactLibraryItem(raw: unknown) {
   const item = asRecord(raw);
   const itemId = asString(item.itemId) ?? asString(item._id) ?? "";
+  const rawItemId = asString(item.rawItemId);
   const titolo = asString(item.name) ?? asString(item.titolo) ?? "";
   const tipo = asString(item.type) ?? asString(item.tipo) ?? "";
+  const medium = asString(item.medium);
+  const fonte = asString(item.fonte);
   const rawYear = item.year ?? item.anno;
   const anno =
     typeof rawYear === "string"
@@ -2505,15 +2634,31 @@ function compactLibraryItem(raw: unknown) {
       ? item.rating
       : undefined;
 
+  let risoluzione: { ok: boolean; motivo?: string } | undefined;
+  if (item.risoluzione && typeof item.risoluzione === "object") {
+    const ris = asRecord(item.risoluzione);
+    if (typeof ris.ok === "boolean") {
+      const motivo = asString(ris.motivo);
+      risoluzione = {
+        ok: ris.ok,
+        ...(motivo ? { motivo } : {}),
+      };
+    }
+  }
+
   return {
     itemId,
+    ...(rawItemId ? { rawItemId } : {}),
     titolo,
     tipo,
+    ...(medium ? { medium } : {}),
+    ...(fonte ? { fonte } : {}),
     anno,
     stato,
     visto,
     ...(tmdbId !== undefined ? { tmdbId } : {}),
     ...(rating !== undefined ? { rating } : {}),
+    ...(risoluzione ? { risoluzione } : {}),
   };
 }
 
@@ -3067,7 +3212,7 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3089,17 +3234,22 @@ export function createTools(
           // Conteggio dei titoli visti senza voto con la stessa logica di `proponi_voti`.
           // Best-effort: se `/seeds` non è disponibile non blocca lo stato del profilo.
           let voti: { vistiSenzaVoto: number; esempi: string[] } | undefined;
+          let ignoratiFromSeeds: YacaIgnorato[] | undefined;
           try {
             const seedsPayload = asRecord(
               await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {
                 method: "GET",
               }),
             );
+            if (Array.isArray(seedsPayload.ignorati)) {
+              ignoratiFromSeeds = normalizeYacaIgnorati(seedsPayload.ignorati);
+            }
             if (Array.isArray(seedsPayload.semi)) {
               const { seeds } = collectUnvotedWatchedSeeds(seedsPayload.semi, {
                 profileId,
                 ctx,
                 database: deps.database,
+                ignorati: ignoratiFromSeeds ?? statePayload.ignorati,
               });
               voti = {
                 vistiSenzaVoto: seeds.length,
@@ -3112,8 +3262,16 @@ export function createTools(
             // Nessun blocco su `stato` se `/seeds` fallisce momentaneamente.
           }
 
+          const allIgnorati = Array.isArray(statePayload.ignorati)
+            ? normalizeYacaIgnorati(statePayload.ignorati)
+            : (ignoratiFromSeeds ?? []);
+          const ignorati = allIgnorati.slice(0, MAX_IGNORATI);
+
           return {
             ...statePayload,
+            ignorati,
+            ignoratiTotale: allIgnorati.length,
+            ...(allIgnorati.length > MAX_IGNORATI ? { ignoratiTroncato: true } : {}),
             ...(documenti ? { documenti } : {}),
             ...(voti ? { voti } : {}),
           };
@@ -3139,7 +3297,9 @@ export function createTools(
           );
           // Normalizza i semi portando `medium` e `chiave` (YACA li manda su ogni seme dal
           // contratto medium-esplicito): senza, l'agente non sa distinguere 1420 film da 1420 serie.
-          const seeds = normalizeYacaSeeds(payload.semi);
+          // Esclude inoltre eventuali chiavi presenti in `ignorati` (difesa in profondità).
+          const ignorati = normalizeYacaIgnorati(payload.ignorati);
+          const seeds = filterIgnoredSeeds(normalizeYacaSeeds(payload.semi), ignorati);
           const page = seeds.slice(offset, offset + limit);
           return {
             ...(payload.versioni !== undefined ? { versioni: payload.versioni } : {}),
@@ -3148,6 +3308,7 @@ export function createTools(
             limit,
             troncato: offset + page.length < seeds.length,
             semi: page,
+            ...(ignorati.length > 0 ? { ignorati } : {}),
           };
         });
       },
@@ -3554,7 +3715,8 @@ export function createTools(
           const seedsPayload = asRecord(seedsPayloadRaw);
           const rawRows = Array.isArray(rowsPayload.righe) ? rowsPayload.righe : [];
           const rawSeeds = Array.isArray(seedsPayload.semi) ? seedsPayload.semi : [];
-          const seeds = normalizeYacaSeeds(rawSeeds);
+          const ignorati = normalizeYacaIgnorati(seedsPayload.ignorati);
+          const seeds = filterIgnoredSeeds(normalizeYacaSeeds(rawSeeds), ignorati);
 
           const sogliaTitoliComuni = clampInt(
             params.sogliaTitoliComuni,
@@ -4610,6 +4772,124 @@ export function createTools(
     },
 
     {
+      name: "ignora_seme",
+      label: FILM_TOOL_LABELS.ignora_seme!,
+      description:
+        "Esclude un seme Stremio sbagliato dal profilo attivo (`POST /api/agent/v1/signals/ignora`) senza modificare la cronologia raw. Richiede sempre la chiave canonica tipizzata (`movie:<id>` o `tv:<id>`, es. `tv:12477`): numeri nudi, `series:` o id non validi vengono rifiutati localmente. Azione diretta (nessuna card): usala solo su richiesta esplicita dell'utente.",
+      parameters: IgnoreSeedParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof IgnoreSeedParamsSchema>) {
+        const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+        if (!keyCheck.ok) return keyCheck.error;
+        return runCall(async (instanceId) => {
+          return await yaca.ignoraSemeForInstance(instanceId, {
+            chiave: keyCheck.chiave,
+            motivo: params.motivo?.trim() || undefined,
+            profileId: params.profileId?.trim() || undefined,
+          });
+        });
+      },
+    },
+
+    {
+      name: "togli_ignora_seme",
+      label: FILM_TOOL_LABELS.togli_ignora_seme!,
+      description:
+        "Rimuove l'esclusione di un seme ignorato (`DELETE /api/agent/v1/signals/ignora?chiave=...`), rendendo reversibile `ignora_seme`. Richiede sempre la chiave canonica tipizzata (`movie:<id>` o `tv:<id>`, es. `tv:12477`). Azione diretta (nessuna card): usala solo su richiesta esplicita dell'utente.",
+      parameters: UnignoreSeedParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof UnignoreSeedParamsSchema>) {
+        const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+        if (!keyCheck.ok) return keyCheck.error;
+        return runCall(async (instanceId) => {
+          return await yaca.togliIgnoraSemeForInstance(instanceId, {
+            chiave: keyCheck.chiave,
+            profileId: params.profileId?.trim() || undefined,
+          });
+        });
+      },
+    },
+
+    {
+      name: "override_medium_seme",
+      label: FILM_TOOL_LABELS.override_medium_seme!,
+      description:
+        "Corregge il medium di un seme risolto male (`POST /api/agent/v1/signals/override`) senza perdere il fatto raw. Accetta `{ da, a }` (entrambe chiavi canoniche `movie:<id>` | `tv:<id>`) oppure `{ chiave, medium }` (`chiave` canonica e `medium` in `movie | series | tv`), più `motivo` e `profileId` opzionali. Azione diretta (nessuna card): usala solo su richiesta esplicita dell'utente.",
+      parameters: OverrideSeedMediumParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof OverrideSeedMediumParamsSchema>,
+      ) {
+        const hasDaA = params.da !== undefined || params.a !== undefined;
+        const hasChiaveMedium = params.chiave !== undefined || params.medium !== undefined;
+        if (hasDaA && hasChiaveMedium) {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Usa una sola forma alla volta: `{ da, a }` oppure `{ chiave, medium }`.",
+          });
+        }
+
+        const motivo = params.motivo?.trim() || undefined;
+        const profileId = params.profileId?.trim() || undefined;
+        const body: Record<string, unknown> = {};
+
+        if (hasDaA) {
+          if (params.da === undefined || params.a === undefined) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Per la forma `{ da, a }` devi indicare sia `da` sia `a`.",
+            });
+          }
+          const daCheck = validateCanonicalSeedKey(params.da, "da");
+          if (!daCheck.ok) return daCheck.error;
+          const aCheck = validateCanonicalSeedKey(params.a, "a");
+          if (!aCheck.ok) return aCheck.error;
+          body.da = daCheck.chiave;
+          body.a = aCheck.chiave;
+        } else if (hasChiaveMedium) {
+          if (params.chiave === undefined || params.medium === undefined) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message:
+                "Per la forma `{ chiave, medium }` devi indicare sia `chiave` sia `medium`.",
+            });
+          }
+          const keyCheck = validateCanonicalSeedKey(params.chiave, "chiave");
+          if (!keyCheck.ok) return keyCheck.error;
+          if (
+            params.medium !== "movie" &&
+            params.medium !== "series" &&
+            params.medium !== "tv"
+          ) {
+            return textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: "Il campo `medium` deve essere `movie`, `series` o `tv`.",
+            });
+          }
+          body.chiave = keyCheck.chiave;
+          body.medium = params.medium;
+        } else {
+          return textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message:
+              "Indica `{ da, a }` (chiavi canoniche `movie:<id>`/`tv:<id>`) oppure `{ chiave, medium }`.",
+          });
+        }
+
+        if (motivo) body.motivo = motivo;
+        if (profileId) body.profileId = profileId;
+
+        return runCall(async (instanceId) => {
+          return await yaca.overrideMediumSemeForInstance(instanceId, body);
+        });
+      },
+    },
+
+    {
       name: "profili",
       label: FILM_TOOL_LABELS.profili!,
       description:
@@ -4906,6 +5186,7 @@ export function createTools(
               profileId,
               ctx,
               database: deps.database,
+              ignorati: payload.ignorati,
             },
           );
           const uniqueSeeds = allUniqueSeeds.slice(0, quanti);
@@ -5927,7 +6208,7 @@ export function createTools(
       name: "libreria",
       label: FILM_TOOL_LABELS.libreria!,
       description:
-        "Legge la watchlist/libreria dell'account YACA (`GET /api/profilo/libreria`, condivisa tra i profili dell'account): restituisce `itemId`, `titolo`, `tipo`, `anno`, `stato` (`in_watchlist`|`visto`) e `visto`. La watchlist è un fatto di libreria, non un segnale dei gusti.",
+        "Legge la watchlist/libreria dell'account YACA (`GET /api/profilo/libreria`, condivisa tra i profili dell'account): restituisce `itemId` canonico (`movie:<id>`/`tv:<id>`), `rawItemId`, `tmdbId`, `medium`, `fonte`, `risoluzione` (`{ ok, motivo? }`), `titolo`, `tipo`, `anno`, `stato` (`in_watchlist`|`visto`) e `visto`, più il riepilogo `risoluzioniSospette` (`{ totale, esempi }`) per le voci con `risoluzione.ok === false`. La watchlist è un fatto di libreria, non un segnale dei gusti.",
       parameters: LibraryParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof LibraryParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -5936,10 +6217,23 @@ export function createTools(
             method: "GET",
           });
           const rawItems = Array.isArray(payload) ? payload : [];
+          const allCompacted = rawItems.map(compactLibraryItem);
+          const suspicious = allCompacted.filter((item) => item.risoluzione?.ok === false);
           return {
             totale: rawItems.length,
             troncato: rawItems.length > limit,
-            titoli: rawItems.slice(0, limit).map(compactLibraryItem),
+            titoli: allCompacted.slice(0, limit),
+            risoluzioniSospette: {
+              totale: suspicious.length,
+              esempi: suspicious
+                .slice(0, MAX_SUSPICIOUS_LIBRARY_EXAMPLES)
+                .map((item) => ({
+                  itemId: item.itemId,
+                  ...(item.rawItemId ? { rawItemId: item.rawItemId } : {}),
+                  titolo: item.titolo,
+                  ...(item.risoluzione?.motivo ? { motivo: item.risoluzione.motivo } : {}),
+                })),
+            },
           };
         });
       },
