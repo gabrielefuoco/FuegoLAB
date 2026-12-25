@@ -129,7 +129,7 @@ describe("slugProfilo", () => {
 });
 
 describe("stato: documenti e voti", () => {
-  test("senza documenti restituisce path relativi ed esiste: false", async () => {
+  test("senza documenti restituisce lista vuota con totale 0 e troncato false", async () => {
     const { sqlite, database } = createMigratedDb();
     try {
       const wsDir = makeTempDir("film-ws-empty-");
@@ -144,8 +144,9 @@ describe("stato: documenti e voti", () => {
       const { data } = await h.run("stato");
       expect(data.documenti).toEqual({
         slug: "generale",
-        gusti: { path: "persone/generale/gusti.md", esiste: false },
-        scelte: { path: "persone/generale/scelte.md", esiste: false },
+        file: [],
+        totale: 0,
+        troncato: false,
       });
       expect(data.voti).toEqual({ vistiSenzaVoto: 0, esempi: [] });
     } finally {
@@ -153,12 +154,16 @@ describe("stato: documenti e voti", () => {
     }
   });
 
-  test("con documenti presenti segnala esiste: true senza iniettare il contenuto", async () => {
+  test("elenca ricorsivamente file multipli e sottocartelle senza iniettare il contenuto", async () => {
     const { sqlite, database } = createMigratedDb();
     try {
       const wsDir = makeTempDir("film-ws-docs-");
       const profileDir = path.join(wsDir, "persone", "caffe-piu-belle");
-      fs.mkdirSync(profileDir, { recursive: true });
+      const contestiDir = path.join(profileDir, "contesti");
+      const noteDir = path.join(profileDir, "note");
+      fs.mkdirSync(contestiDir, { recursive: true });
+      fs.mkdirSync(noteDir, { recursive: true });
+
       const secretMarker = "VINCOLO_SEGRETO_NON_INIETTARE_NO_ANIME";
       fs.writeFileSync(
         path.join(profileDir, "gusti.md"),
@@ -170,6 +175,26 @@ describe("stato: documenti e voti", () => {
         "SCELTA_SEGRETA_NON_INIETTARE\n",
         "utf8",
       );
+      fs.writeFileSync(
+        path.join(contestiDir, "coppia.md"),
+        "CONTESTO_SEGRETO_COPPIA\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(noteDir, "idee.md"),
+        "NOTA_SEGRETA_IDEE\n",
+        "utf8",
+      );
+      fs.writeFileSync(
+        path.join(profileDir, "appunti-liberi.md"),
+        "APPUNTO_SEGRETO\n",
+        "utf8",
+      );
+
+      // File di un altro profilo: non deve comparire.
+      const otherDir = path.join(wsDir, "persone", "altro-profilo");
+      fs.mkdirSync(otherDir, { recursive: true });
+      fs.writeFileSync(path.join(otherDir, "gusti.md"), "ALTRO\n", "utf8");
 
       const h = createHarness({
         workspaceDir: wsDir,
@@ -187,23 +212,40 @@ describe("stato: documenti e voti", () => {
       const { data, text } = await h.run("stato");
       expect(data.documenti).toEqual({
         slug: "caffe-piu-belle",
-        gusti: { path: "persone/caffe-piu-belle/gusti.md", esiste: true },
-        scelte: { path: "persone/caffe-piu-belle/scelte.md", esiste: true },
+        file: [
+          { path: "persone/caffe-piu-belle/appunti-liberi.md" },
+          { path: "persone/caffe-piu-belle/contesti/coppia.md", kind: "contesto" },
+          { path: "persone/caffe-piu-belle/gusti.md", kind: "gusti" },
+          { path: "persone/caffe-piu-belle/note/idee.md", kind: "note" },
+          { path: "persone/caffe-piu-belle/scelte.md", kind: "scelte" },
+        ],
+        totale: 5,
+        troncato: false,
       });
       expect(text).not.toContain(secretMarker);
       expect(text).not.toContain("SCELTA_SEGRETA_NON_INIETTARE");
+      expect(text).not.toContain("CONTESTO_SEGRETO_COPPIA");
+      expect(text).not.toContain("NOTA_SEGRETA_IDEE");
+      expect(text).not.toContain("APPUNTO_SEGRETO");
+      expect(text).not.toContain("altro-profilo");
     } finally {
       sqlite.close();
     }
   });
 
-  test("con un solo documento presente distingue gusti.md e scelte.md", async () => {
+  test("tronca l'elenco a 20 file riportando totale e troncato: true senza contenuto", async () => {
     const { sqlite, database } = createMigratedDb();
     try {
-      const wsDir = makeTempDir("film-ws-partial-");
+      const wsDir = makeTempDir("film-ws-truncate-");
       const profileDir = path.join(wsDir, "persone", "serata-film");
-      fs.mkdirSync(profileDir, { recursive: true });
-      fs.writeFileSync(path.join(profileDir, "gusti.md"), "## Vincoli\n- No horror\n", "utf8");
+      const subDir = path.join(profileDir, "contesti");
+      fs.mkdirSync(subDir, { recursive: true });
+
+      for (let i = 1; i <= 25; i++) {
+        const name = `doc-${String(i).padStart(2, "0")}.md`;
+        const target = i <= 15 ? profileDir : subDir;
+        fs.writeFileSync(path.join(target, name), `SEGRETO_${i}\n`, "utf8");
+      }
 
       const h = createHarness({
         workspaceDir: wsDir,
@@ -213,12 +255,22 @@ describe("stato: documenti e voti", () => {
         },
       });
 
-      const { data } = await h.run("stato");
-      expect(data.documenti).toEqual({
-        slug: "serata-film",
-        gusti: { path: "persone/serata-film/gusti.md", esiste: true },
-        scelte: { path: "persone/serata-film/scelte.md", esiste: false },
+      const { data, text } = await h.run("stato");
+      const documenti = data.documenti as {
+        slug: string;
+        file: Array<{ path: string; kind?: string }>;
+        totale: number;
+        troncato: boolean;
+      };
+      expect(documenti.slug).toBe("serata-film");
+      expect(documenti.totale).toBe(25);
+      expect(documenti.troncato).toBe(true);
+      expect(documenti.file).toHaveLength(20);
+      expect(documenti.file[0]).toEqual({
+        path: "persone/serata-film/contesti/doc-16.md",
+        kind: "contesto",
       });
+      expect(text).not.toContain("SEGRETO_");
     } finally {
       sqlite.close();
     }
@@ -285,21 +337,24 @@ describe("stato: documenti e voti", () => {
   });
 });
 
-describe("YACA_SYSTEM_PROMPT: lettura obbligatoria documenti e voti", () => {
-  test("impone la lettura dei documenti prima dei tool di lettura", () => {
-    const idxObbligo = YACA_SYSTEM_PROMPT.indexOf(
-      "Prima di qualunque analisi, audit o cura leggi con `read` i documenti del profilo attivo",
+describe("YACA_SYSTEM_PROMPT: progressive disclosure documenti e voti", () => {
+  test("indica di controllare stato.documenti e leggere i file pertinenti prima dei tool di lettura", () => {
+    const idxDisclosure = YACA_SYSTEM_PROMPT.indexOf(
+      "Controlla `stato.documenti`",
     );
     const idxToolLettura = YACA_SYSTEM_PROMPT.indexOf("Tool di lettura:");
 
-    expect(idxObbligo).toBeGreaterThan(-1);
+    expect(idxDisclosure).toBeGreaterThan(-1);
     expect(idxToolLettura).toBeGreaterThan(-1);
-    expect(idxObbligo).toBeLessThan(idxToolLettura);
+    expect(idxDisclosure).toBeLessThan(idxToolLettura);
 
     expect(YACA_SYSTEM_PROMPT).toContain("## Vincoli");
     expect(YACA_SYSTEM_PROMPT).toContain("persone/<slug>/gusti.md");
-    expect(YACA_SYSTEM_PROMPT).toContain("persone/<slug>/scelte.md");
-    expect(YACA_SYSTEM_PROMPT).toContain("se `gusti.md` manca crealo");
+    expect(YACA_SYSTEM_PROMPT).toMatch(/non obbligatori/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("Progressive disclosure");
+    expect(YACA_SYSTEM_PROMPT).toContain("append_file");
+    expect(YACA_SYSTEM_PROMPT).not.toContain("Lettura obbligatoria dei documenti del profilo");
+    expect(YACA_SYSTEM_PROMPT).not.toContain("se `gusti.md` manca crealo");
   });
 
   test("indica il path relativo della skill artefatti e la proposta voti dopo audit/cura", () => {

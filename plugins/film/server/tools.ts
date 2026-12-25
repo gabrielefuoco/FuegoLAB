@@ -1869,39 +1869,74 @@ export function slugProfilo(nome: string): string {
   return slug || "profilo";
 }
 
-function isRegularFile(filePath: string): boolean {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
-  }
+const MAX_PROFILE_DOCUMENTS = 20;
+
+export interface ProfileDocumentEntry {
+  path: string;
+  kind?: string;
+}
+
+export interface ProfileDocumentsSummary {
+  slug: string;
+  file: ProfileDocumentEntry[];
+  totale: number;
+  troncato: boolean;
+}
+
+function classifyProfileDocumentKind(relInsideProfile: string): string | undefined {
+  const lower = relInsideProfile.toLowerCase();
+  if (lower === "gusti.md") return "gusti";
+  if (lower === "scelte.md") return "scelte";
+  if (lower.startsWith("contesti/")) return "contesto";
+  if (lower.startsWith("note/")) return "note";
+  return undefined;
 }
 
 /**
- * Restituisce solo slug, path relativi al workspace ed esistenza dei documenti del profilo:
- * nessun contenuto viene letto né iniettato nello stato.
+ * Elenca in modo ricorsivo i file sotto `persone/<slug>/` (solo path relativi e metadati
+ * minimi, max `MAX_PROFILE_DOCUMENTS`): nessun contenuto viene letto né iniettato nello stato.
  */
 function resolveProfileDocuments(
   workspaceDir: string,
   profileName: string,
-): {
-  slug: string;
-  gusti: { path: string; esiste: boolean };
-  scelte: { path: string; esiste: boolean };
-} {
+): ProfileDocumentsSummary {
   const slug = slugProfilo(profileName);
-  const gustiRel = `persone/${slug}/gusti.md`;
-  const scelteRel = `persone/${slug}/scelte.md`;
+  const profileDir = path.join(workspaceDir, "persone", slug);
+  const collected: ProfileDocumentEntry[] = [];
+
+  const walk = (currentDir: string, relPrefix: string) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(currentDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      // Ignoriamo i symlink per evitare che un link esca dalla cartella del profilo.
+      if (entry.isSymbolicLink()) continue;
+      const fullPath = path.join(currentDir, entry.name);
+      const relInside = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(fullPath, relInside);
+      } else if (entry.isFile()) {
+        const kind = classifyProfileDocumentKind(relInside);
+        collected.push({
+          path: `persone/${slug}/${relInside}`,
+          ...(kind ? { kind } : {}),
+        });
+      }
+    }
+  };
+
+  walk(profileDir, "");
+  collected.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+
+  const totale = collected.length;
   return {
     slug,
-    gusti: {
-      path: gustiRel,
-      esiste: isRegularFile(path.join(workspaceDir, "persone", slug, "gusti.md")),
-    },
-    scelte: {
-      path: scelteRel,
-      esiste: isRegularFile(path.join(workspaceDir, "persone", slug, "scelte.md")),
-    },
+    file: collected.slice(0, MAX_PROFILE_DOCUMENTS),
+    totale,
+    troncato: totale > MAX_PROFILE_DOCUMENTS,
   };
 }
 
@@ -4210,7 +4245,7 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, esempi }` da `/state.risoluzioniSospette`, con `chiaveSuggerita`, `alternative`, `ignorato` quando presenti), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (slug, path ed esistenza di `gusti.md` e `scelte.md`, senza contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, esempi }` da `/state.risoluzioniSospette`, con `chiaveSuggerita`, `alternative`, `ignorato` quando presenti), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
