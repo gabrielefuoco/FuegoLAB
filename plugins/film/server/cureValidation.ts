@@ -311,7 +311,16 @@ export interface EngineRowRef {
   medium: string | null;
   stato: string | null;
   ordine: number | null;
+  motivo?: string;
   sostituitaDa?: string;
+}
+
+export interface EngineRowChanged {
+  rowId: string;
+  oldRowId: string;
+  nome: string;
+  azione: "rigenerata";
+  motivo?: string;
 }
 
 export interface EngineRowUnmet {
@@ -329,6 +338,8 @@ export interface EngineRowsSummary {
   rimosse: EngineRowRef[];
   riattivate: EngineRowRef[];
   nonRispettate: EngineRowUnmet[];
+  spente?: EngineRowRef[];
+  rigenerate?: EngineRowChanged[];
 }
 
 export interface EngineRowVerification {
@@ -510,6 +521,67 @@ export function verifyEngineRowsAfterCompile(params: {
   const migrations = extractMigrations(compilePayload);
   const orphanIds = extractOrphanIds(compilePayload);
 
+  // Estrae `righeCambiate` native di YACA v4 (`azione: "rigenerata"`) e le unisce alla mappa migrazioni.
+  const nativeRigenerate: EngineRowChanged[] = [];
+  if (Array.isArray(compilePayload.righeCambiate)) {
+    for (const rawEntry of compilePayload.righeCambiate) {
+      const entry = asRecord(rawEntry);
+      if (entry.azione !== "rigenerata") continue;
+      const rowId = asNonEmptyString(entry.rowId);
+      const oldRowId = asNonEmptyString(entry.oldRowId);
+      if (!rowId || !oldRowId) continue;
+      const nome = asNonEmptyString(entry.nome) ?? rowId;
+      const motivo = asNonEmptyString(entry.motivo);
+      nativeRigenerate.push({
+        rowId,
+        oldRowId,
+        nome,
+        azione: "rigenerata",
+        ...(motivo ? { motivo } : {}),
+      });
+      if (!migrations.has(oldRowId)) {
+        migrations.set(oldRowId, rowId);
+      }
+    }
+  }
+
+  // Legge `righeMotore` nativo di YACA v4 se presente (`aggiunte`, `rimosse`, `riattivate`, `spente`).
+  const rawNativeEngine =
+    compilePayload.righeMotore && typeof compilePayload.righeMotore === "object" && !Array.isArray(compilePayload.righeMotore)
+      ? (compilePayload.righeMotore as Record<string, unknown>)
+      : null;
+  const parseNativeRefList = (list: unknown): EngineRowRef[] | null => {
+    if (!Array.isArray(list)) return null;
+    const refs: EngineRowRef[] = [];
+    for (const rawEntry of list) {
+      const entry = asRecord(rawEntry);
+      const rowId = asNonEmptyString(entry.rowId);
+      if (!rowId) continue;
+      const liveRow = afterEngineById.get(rowId) ?? beforeEngineById.get(rowId);
+      const nome = asNonEmptyString(entry.nome) ?? asNonEmptyString(liveRow?.nome) ?? rowId;
+      const motivo = asNonEmptyString(entry.motivo);
+      const sostituitaDa = migrations.get(rowId);
+      refs.push({
+        rowId,
+        nome,
+        medium: normalizeRowMedium(entry.medium ?? liveRow?.medium),
+        stato: asNonEmptyString(entry.stato ?? liveRow?.stato),
+        ordine:
+          typeof (entry.ordine ?? liveRow?.ordine) === "number" &&
+          Number.isFinite(entry.ordine ?? liveRow?.ordine)
+            ? Number(entry.ordine ?? liveRow?.ordine)
+            : null,
+        ...(motivo ? { motivo } : {}),
+        ...(sostituitaDa ? { sostituitaDa } : {}),
+      });
+    }
+    return refs;
+  };
+  const nativeAggiunte = rawNativeEngine ? parseNativeRefList(rawNativeEngine.aggiunte) : null;
+  const nativeRimosse = rawNativeEngine ? parseNativeRefList(rawNativeEngine.rimosse) : null;
+  const nativeRiattivate = rawNativeEngine ? parseNativeRefList(rawNativeEngine.riattivate) : null;
+  const nativeSpente = rawNativeEngine ? parseNativeRefList(rawNativeEngine.spente) : null;
+
   // Raccoglie le intenzioni esplicite sulle righe nella richiesta corrente.
   const explicitlyTurnedOnIds = new Set<string>();
   const requestedOffIds = new Set<string>();
@@ -542,9 +614,14 @@ export function verifyEngineRowsAfterCompile(params: {
   }
   const requestedOrder = extractRequestedOrder(operazioni);
 
-  const aggiunte: EngineRowRef[] = [];
+  const aggiunte: EngineRowRef[] = nativeAggiunte ? [...nativeAggiunte] : [];
   const addedEngineById = new Map<string, Record<string, unknown>>();
-  if (beforeById) {
+  if (nativeAggiunte) {
+    for (const ref of nativeAggiunte) {
+      const row = afterEngineById.get(ref.rowId);
+      if (row) addedEngineById.set(ref.rowId, row);
+    }
+  } else if (beforeById) {
     for (const [id, row] of afterEngineById.entries()) {
       if (!beforeEngineById.has(id)) {
         aggiunte.push(toEngineRowRef(row, id));
@@ -561,9 +638,13 @@ export function verifyEngineRowsAfterCompile(params: {
     }
   }
 
-  const rimosse: EngineRowRef[] = [];
+  const rimosse: EngineRowRef[] = nativeRimosse ? [...nativeRimosse] : [];
   const removedRefById = new Map<string, EngineRowRef>();
-  if (beforeById) {
+  if (nativeRimosse) {
+    for (const ref of nativeRimosse) {
+      removedRefById.set(ref.rowId, ref);
+    }
+  } else if (beforeById) {
     for (const [id, row] of beforeEngineById.entries()) {
       if (!afterEngineById.has(id)) {
         const ref = toEngineRowRef(row, id);
@@ -590,8 +671,8 @@ export function verifyEngineRowsAfterCompile(params: {
     }
   }
 
-  const riattivate: EngineRowRef[] = [];
-  if (beforeById) {
+  const riattivate: EngineRowRef[] = nativeRiattivate ? [...nativeRiattivate] : [];
+  if (!nativeRiattivate && beforeById) {
     for (const [id, beforeRow] of beforeEngineById.entries()) {
       const afterRow = afterEngineById.get(id);
       if (!afterRow) continue;
@@ -645,6 +726,31 @@ export function verifyEngineRowsAfterCompile(params: {
     asNonEmptyString(afterEngineById.get(rowId)?.nome) ??
     orphanIds.get(rowId) ??
     rowId;
+
+  // 0. Fonte primaria: `righeMotoreNonRispettate` native di YACA v4.
+  if (Array.isArray(compilePayload.righeMotoreNonRispettate)) {
+    for (const rawEntry of compilePayload.righeMotoreNonRispettate) {
+      const entry = asRecord(rawEntry);
+      const rowId = asNonEmptyString(entry.rowId);
+      if (!rowId) continue;
+      const statoRichiesto = asNonEmptyString(entry.statoRichiesto);
+      const richiesta: EngineRowUnmet["richiesta"] =
+        statoRichiesto === "rinomina"
+          ? "rinomina"
+          : statoRichiesto === "ordine"
+            ? "ordine"
+            : "spenta";
+      const esito = asNonEmptyString(entry.esito) ?? "scomparsa_non_riconciliata";
+      const rowIdNuovo = migrations.get(rowId);
+      pushUnmet({
+        rowIdRichiesto: rowId,
+        nome: asNonEmptyString(entry.nome) ?? labelFor(rowId),
+        richiesta,
+        esito,
+        ...(rowIdNuovo ? { rowIdNuovo } : {}),
+      });
+    }
+  }
 
   // 1. Spegnimenti espliciti su righe motore.
   for (const rowId of requestedOffIds) {
@@ -778,6 +884,8 @@ export function verifyEngineRowsAfterCompile(params: {
     rimosse,
     riattivate,
     nonRispettate,
+    ...(nativeSpente !== null ? { spente: nativeSpente } : {}),
+    ...(nativeRigenerate.length > 0 ? { rigenerate: nativeRigenerate } : {}),
   };
 
   const hasIssues = nonRispettate.length > 0 || riattivate.length > 0;

@@ -483,8 +483,8 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     expect(h.calls.some((c) => c.path === "/api/agent/v1/compile")).toBe(false);
   });
 
-  test("rispetta il limite di 30 operazioni con errore leggibile e suggerimento, ma consente sostituzione a 30", async () => {
-    const full30: CuraOperazione[] = Array.from({ length: CURA_MAX_OPS }, (_, i) => ({
+  test("rispetta il limite di 60 operazioni con errore leggibile e suggerimento, ma consente sostituzione a 60", async () => {
+    const full60: CuraOperazione[] = Array.from({ length: CURA_MAX_OPS }, (_, i) => ({
       op: "riga.aggiungi" as const,
       rowId: `r_${i}`,
       nome: `Riga ${i}`,
@@ -493,7 +493,7 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
 
     const hFull = createHarness((call) => {
       if (call.method === "GET" && call.path === "/api/agent/v1/cure") {
-        return jsonResponse({ versione: 1, operazioni: full30 });
+        return jsonResponse({ versione: 1, operazioni: full60 });
       }
       if (call.method === "GET" && call.path === "/api/agent/v1/rows") {
         return jsonResponse({ righe: baseLiveRows() });
@@ -502,7 +502,7 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
         return jsonResponse({ versione: 2, operazioni: (call.body as Record<string, unknown>).operazioni });
       }
       if (call.method === "POST" && call.path === "/api/agent/v1/compile") {
-        return jsonResponse({ id: "ist_30", durataMs: 250, righe: baseLiveRows() });
+        return jsonResponse({ id: "ist_60", durataMs: 250, righe: baseLiveRows() });
       }
       return jsonResponse({}, 404);
     });
@@ -512,12 +512,12 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     });
     expect(over.data.status).toBe("error");
     expect(over.data.code).toBe("limite_operazioni");
-    expect(over.data.limite).toBe(30);
-    expect(String(over.data.message)).toMatch(/31\/30/);
+    expect(over.data.limite).toBe(60);
+    expect(String(over.data.message)).toMatch(/61\/60/);
     expect(String(over.data.hint)).toMatch(/rimuovi/i);
     expect(hFull.calls.some((c) => c.method === "PUT")).toBe(false);
 
-    // A 30 operazioni, rimuovere r_0 e aggiungerne una nuova nello stesso delta resta a 30.
+    // A 60 operazioni, rimuovere r_0 e aggiungerne una nuova nello stesso delta resta a 60.
     const swap = await hFull.run("modifica_cura", {
       aggiungiRiga: { rowId: "r_swap", nome: "Scambio", semi: ["movie:999"] },
       rimuoviRiga: { rowId: "r_0" },

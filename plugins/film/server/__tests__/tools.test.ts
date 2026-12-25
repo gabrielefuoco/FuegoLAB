@@ -233,7 +233,7 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     expect(YACA_SYSTEM_PROMPT).toMatch(/24 righe/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/32 caratteri/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/20 semi/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/30 operazioni/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/60 operazioni/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/loved.*4.*liked.*3.*watched.*2.*library.*1.*negative.*0/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/curiosità/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
@@ -733,10 +733,19 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
         ],
       }),
     ).toBe(false);
-    // Oltre 30 operazioni
+    // 31 operazioni ammesse nel contratto v4 (limite 60)
     expect(
       Value.Check(tool.parameters, {
         operazioni: Array.from({ length: 31 }, (_, i) => ({
+          op: "riga.togli",
+          rowId: `r_${i}`,
+        })),
+      }),
+    ).toBe(true);
+    // Oltre 60 operazioni
+    expect(
+      Value.Check(tool.parameters, {
+        operazioni: Array.from({ length: 61 }, (_, i) => ({
           op: "riga.togli",
           rowId: `r_${i}`,
         })),

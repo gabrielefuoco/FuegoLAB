@@ -157,7 +157,7 @@ const MAX_ROW_NAME_CHARS = 32;
 const MAX_SEEDS_PER_ROW = 20;
 const MAX_TITLES_PER_ROW = 15;
 const MAX_TITLES_LIMIT = 60;
-const MAX_CURE_OPS = 30;
+const MAX_CURE_OPS = CURA_MAX_OPS;
 const MAX_SNAPSHOTS = 20;
 const MAX_EXPLAIN_CONTRIBUTIONS = 25;
 const MAX_NEIGHBORS_K = 100;
@@ -1542,6 +1542,34 @@ function missingInstanceResult() {
   });
 }
 
+function formatConflictDiagnostic(err: YacaApiError): string | undefined {
+  const details = err.details;
+  if (!details) return undefined;
+  const parts: string[] = [];
+  if (details.versioneAttuale !== undefined) {
+    parts.push(`versione attuale ${details.versioneAttuale}`);
+  }
+  if (details.origine === "agente") {
+    parts.push("scritta dall'agente");
+  } else if (details.origine === "pannello") {
+    parts.push("scritta dal pannello");
+  } else if (details.origine === "migrazione") {
+    parts.push("scritta da migrazione");
+  } else if (details.origine) {
+    parts.push(`origine: ${details.origine}`);
+  }
+  if (details.aggiornataIl) {
+    parts.push(`il ${details.aggiornataIl}`);
+  }
+  if (details.soloId === true) {
+    parts.push("solo migrazione id");
+  }
+  if (details.operazioniCambiate !== undefined) {
+    parts.push(`${details.operazioniCambiate} operazioni cambiate`);
+  }
+  return parts.length > 0 ? parts.join(", ") : undefined;
+}
+
 function hintForYacaError(err: YacaApiError): string | undefined {
   if (err.kind === "secret_missing") {
     return "L'account YACA non è ancora collegato: invita l'utente a collegarlo dal pannello laterale.";
@@ -1550,7 +1578,10 @@ function hintForYacaError(err: YacaApiError): string | undefined {
     return "Il token YACA è scaduto o revocato: invita l'utente a scollegare e ricollegare l'account dal pannello.";
   }
   if (err.code === "conflitto_versione") {
-    return "La cura è cambiata nel frattempo: rileggila con `cura` per ottenere la versione aggiornata e riprova.";
+    const diag = formatConflictDiagnostic(err);
+    return diag
+      ? `La cura è cambiata nel frattempo (${diag}): rileggila con \`cura\` per ottenere la versione aggiornata e riprova.`
+      : "La cura è cambiata nel frattempo: rileggila con `cura` per ottenere la versione aggiornata e riprova.";
   }
   if (err.code === "compilazione_in_corso") {
     return "È già in corso una compilazione o attivazione per questo profilo: riprova tra poco, la home precedente resta online.";
@@ -1572,6 +1603,7 @@ function toErrorInfo(err: unknown) {
       code: err.code,
       httpStatus: err.status,
       message: err.message,
+      ...(err.details ?? {}),
       ...(hint ? { hint } : {}),
     };
   }
@@ -1710,6 +1742,7 @@ interface SeedAuditDetail {
   anno: string | null;
   generi: string[];
   medium: FilmMedium;
+  anime?: boolean;
 }
 
 interface SeedRawMetadata {
@@ -2240,6 +2273,14 @@ function compactCompileResponse(payload: Record<string, unknown>) {
     totaleRighe: rawRows.length,
     troncato: rawRows.length > MAX_ROWS,
     righe: rawRows.slice(0, MAX_ROWS).map((entry) => compactRow(entry, MAX_TITLES_PER_ROW)),
+    ...(payload.righeMotore !== undefined ? { righeMotore: payload.righeMotore } : {}),
+    ...(payload.righeMotoreNonRispettate !== undefined
+      ? { righeMotoreNonRispettate: payload.righeMotoreNonRispettate }
+      : {}),
+    ...(payload.righeCambiate !== undefined ? { righeCambiate: payload.righeCambiate } : {}),
+    ...(payload.migrazioniRighe !== undefined
+      ? { migrazioniRighe: payload.migrazioniRighe }
+      : {}),
   };
 }
 
@@ -3698,7 +3739,7 @@ export function createTools(
       name: "analizza_home",
       label: FILM_TOOL_LABELS.analizza_home!,
       description:
-        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): i semi esclusi vanno in `esclusiDaVincolo` invece di `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium }` (cache condivisa col dettaglio, max 60 semi unici per chiamata, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
+        "Analizza in locale la qualità dell'istantanea viva (`GET /api/agent/v1/rows` con `semiChiavi` tipizzate e `GET /api/agent/v1/seeds`) per individuare: righe vuote o quasi, righe dell'agente con set di semi identici/sottoinsiemi/sovrapposti, coppie di righe con titoli in comune (conteggio e 2–3 esempi) e semi positivi del profilo scoperti. Accetta `vincoli` (es. `[\"no anime\"]` letti da `gusti.md`) ed `escludiSemi` (chiavi `movie:<id>`/`tv:<id>`): i semi esclusi vanno in `esclusiDaVincolo` invece di `semiScoperti`. Con `dettagliSemi: true` restituisce per ogni riga i semi con `{ chiave, titolo, anno, generi, medium, anime? }`: usa in blocco `POST /api/agent/v1/semi/dettagli` (chunk ≤100 chiavi) e ricade sulla cache locale di `detail` solo per i mancanti (max 60 fallback, concorrenza limitata). Ogni lista troncata riporta `troncato`/`totale`. Chiamalo prima di creare nuove righe, per l'audit di coerenza e dopo `compila`.",
       parameters: AnalyzeHomeParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof AnalyzeHomeParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3852,9 +3893,33 @@ export function createTools(
               }
             }
 
-            const keysToResolve = uniqueKeys.slice(0, MAX_ANALYSIS_SEED_DETAILS);
-            const resolvedList = await mapWithConcurrency(
-              keysToResolve,
+            const resolvedMap = new Map<string, SeedAuditDetail>();
+
+            // Fonte primaria YACA v4: `POST /api/agent/v1/semi/dettagli` in chunk da ≤100 chiavi.
+            try {
+              const batchItems = await yaca.getSeedDetailsBatchForInstance(
+                instanceId,
+                uniqueKeys,
+              );
+              for (const item of batchItems) {
+                if (!item.trovato) continue;
+                resolvedMap.set(item.chiave, {
+                  chiave: item.chiave,
+                  titolo: item.titolo,
+                  anno: item.anno,
+                  generi: item.generi,
+                  medium: item.medium,
+                  anime: item.anime,
+                });
+              }
+            } catch {
+              // Se l'endpoint batch non è disponibile o fallisce, ripiega sotto sulla cache locale di `detail`.
+            }
+
+            const missingKeys = uniqueKeys.filter((key) => !resolvedMap.has(key));
+            const fallbackKeys = missingKeys.slice(0, MAX_ANALYSIS_SEED_DETAILS);
+            const fallbackList = await mapWithConcurrency(
+              fallbackKeys,
               ANALYSIS_DETAIL_CONCURRENCY,
               async (key): Promise<SeedAuditDetail | null> => {
                 const parsed = parseChiaveSeme(key);
@@ -3867,27 +3932,29 @@ export function createTools(
                     anno: localMeta.anno ?? null,
                     generi: localMeta.generi,
                     medium: parsed.medium,
+                    ...(localMeta.anime !== undefined ? { anime: localMeta.anime } : {}),
                   };
                 }
                 const fetched = await fetchDetailSafe(parsed.tmdbId, parsed.medium);
+                const animeVal = fetched?.anime ?? localMeta?.anime;
                 return {
                   chiave: key,
                   titolo: fetched?.titolo ?? localMeta?.titolo ?? null,
                   anno: fetched?.anno ?? localMeta?.anno ?? null,
                   generi: fetched?.generi ?? localMeta?.generi ?? [],
                   medium: parsed.medium,
+                  ...(animeVal !== undefined ? { anime: animeVal } : {}),
                 };
               },
             );
 
-            const resolvedMap = new Map<string, SeedAuditDetail>();
-            for (const item of resolvedList) {
+            for (const item of fallbackList) {
               if (item) resolvedMap.set(item.chiave, item);
             }
 
             dettagliSemi = {
               totale: uniqueKeys.length,
-              troncato: uniqueKeys.length > keysToResolve.length,
+              troncato: missingKeys.length > fallbackKeys.length,
               righe: analyzedRows.map((row) => {
                 const keys = [...row.semiSet];
                 const items: SeedAuditDetail[] = [];
@@ -3923,7 +3990,7 @@ export function createTools(
       name: "modifica_cura",
       label: FILM_TOOL_LABELS.modifica_cura!,
       description:
-        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 30 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma.",
+        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 60 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma.",
       parameters: DeltaCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof DeltaCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4117,6 +4184,7 @@ export function createTools(
               err.code === "conflitto_versione"
             ) {
               // Rilegge la cura e riapplica il delta una sola volta se compatibile.
+              const firstDiag = formatConflictDiagnostic(err);
               ritentativi = 1;
               const fresh = await readState();
               if (fresh.version === firstExpectedVersion) {
@@ -4125,9 +4193,14 @@ export function createTools(
                   code: "conflitto_versione",
                   httpStatus: 409,
                   versioneAttuale: fresh.version,
+                  ...(err.details ?? {}),
                   ritentativi,
-                  message: `Conflitto di versione persistente sulla cura (versione attuale: ${fresh.version}).`,
-                  hint: "Rileggi `cura` e `righe` per verificare le modifiche concorrenti e riprova.",
+                  message: firstDiag
+                    ? `Conflitto di versione persistente sulla cura (${firstDiag}).`
+                    : `Conflitto di versione persistente sulla cura (versione attuale: ${fresh.version}).`,
+                  hint: firstDiag
+                    ? `Rileggi \`cura\` e \`righe\` per verificare le modifiche concorrenti (${firstDiag}) e riprova.`
+                    : "Rileggi `cura` e `righe` per verificare le modifiche concorrenti e riprova.",
                 };
               }
               const retryBuilt = buildAndValidate(
@@ -4141,9 +4214,12 @@ export function createTools(
                   code: "conflitto_versione",
                   httpStatus: 409,
                   versioneAttuale: fresh.version,
+                  ...(err.details ?? {}),
                   ritentativi,
                   motivoIncompatibilita: retryBuilt.error.code,
-                  message: `Conflitto di versione (versione attuale: ${fresh.version}): il delta non è più applicabile (${String(retryBuilt.error.message)}).`,
+                  message: firstDiag
+                    ? `Conflitto di versione (${firstDiag}): il delta non è più applicabile (${String(retryBuilt.error.message)}).`
+                    : `Conflitto di versione (versione attuale: ${fresh.version}): il delta non è più applicabile (${String(retryBuilt.error.message)}).`,
                   hint: "Rileggi `cura` e `righe` per vedere lo stato aggiornato e riprova.",
                 };
               }
@@ -4157,13 +4233,17 @@ export function createTools(
                   retryErr.status === 409 &&
                   retryErr.code === "conflitto_versione"
                 ) {
+                  const retryDiag = formatConflictDiagnostic(retryErr);
                   return {
                     status: "error",
                     code: "conflitto_versione",
                     httpStatus: 409,
-                    versioneAttuale: fresh.version,
+                    versioneAttuale: retryErr.details?.versioneAttuale ?? fresh.version,
+                    ...(retryErr.details ?? {}),
                     ritentativi,
-                    message: `Conflitto di versione irrecuperabile dopo ${ritentativi} ritentativo (ultima versione letta: ${fresh.version}).`,
+                    message: retryDiag
+                      ? `Conflitto di versione irrecuperabile dopo ${ritentativi} ritentativo (${retryDiag}).`
+                      : `Conflitto di versione irrecuperabile dopo ${ritentativi} ritentativo (ultima versione letta: ${fresh.version}).`,
                     hint: "Rileggi `cura` e `righe` e riprova quando non ci sono altre modifiche concorrenti.",
                   };
                 }
@@ -4326,7 +4406,7 @@ export function createTools(
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 11 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 11 operazioni ammesse, max 60 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {

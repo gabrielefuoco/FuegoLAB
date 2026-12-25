@@ -40,6 +40,8 @@ export const FILM_TOKEN_SECRET_KEY = "token";
 export const FILM_MAX_ROWS = 24;
 /** Tetto massimo di card restituite da `/api/configurazione/anteprima` in YACA. */
 export const FILM_PREVIEW_MAX_CARDS = 20;
+/** Tetto massimo di chiavi per singola chiamata a `POST /api/agent/v1/semi/dettagli` (contratto YACA v4). */
+export const YACA_SEED_DETAILS_BATCH_MAX = 100;
 /** Concorrenza massima per le anteprime catalogo verso YACA. */
 const FILM_PREVIEW_CONCURRENCY = 4;
 
@@ -223,6 +225,19 @@ export interface YacaSeed {
   at: string | null;
 }
 
+/** Metadati di un seme restituiti da `POST /api/agent/v1/semi/dettagli` (YACA v4 §4.5b). */
+export interface YacaSeedDetailItem {
+  chiave: string;
+  tmdbId: number;
+  medium: "movie" | "series";
+  titolo: string | null;
+  generi: string[];
+  anno: string | null;
+  voto: number | null;
+  anime: boolean;
+  trovato: boolean;
+}
+
 export interface YacaRowsResult {
   versioni: YacaVersioni;
   righe: YacaHydratedRow[];
@@ -313,12 +328,22 @@ export type YacaErrorKind =
   | "secret_unavailable"
   | "http";
 
+export interface YacaErrorDiagnostic {
+  versioneAttuale?: number;
+  origine?: string;
+  aggiornataIl?: string;
+  soloId?: boolean;
+  operazioniCambiate?: number;
+}
+
 export class YacaApiError extends Error {
   readonly code: string;
   readonly status: number;
   readonly kind: YacaErrorKind;
   /** Status HTTP reale ricevuto dal server (distingue 500 da 502/503/504 nei retry). */
   readonly httpStatus?: number;
+  /** Campi diagnostici sicuri allegati da YACA (es. `409 conflitto_versione` v4). */
+  readonly details?: YacaErrorDiagnostic;
 
   constructor(options: {
     code: string;
@@ -326,6 +351,7 @@ export class YacaApiError extends Error {
     status: number;
     kind: YacaErrorKind;
     httpStatus?: number;
+    details?: YacaErrorDiagnostic;
   }) {
     super(options.message);
     this.name = "YacaApiError";
@@ -334,6 +360,9 @@ export class YacaApiError extends Error {
     this.kind = options.kind;
     if (options.httpStatus !== undefined) {
       this.httpStatus = options.httpStatus;
+    }
+    if (options.details !== undefined) {
+      this.details = options.details;
     }
   }
 }
@@ -393,30 +422,60 @@ function normalizeProfile(raw: unknown, activeProfileId: string | null): YacaPro
   };
 }
 
+function extractErrorDiagnostic(record: Record<string, unknown>): YacaErrorDiagnostic | undefined {
+  const details: YacaErrorDiagnostic = {};
+  if (typeof record.versioneAttuale === "number" && Number.isFinite(record.versioneAttuale)) {
+    details.versioneAttuale = record.versioneAttuale;
+  }
+  if (typeof record.origine === "string" && record.origine.trim()) {
+    details.origine = record.origine.trim();
+  }
+  if (typeof record.aggiornataIl === "string" && record.aggiornataIl.trim()) {
+    details.aggiornataIl = record.aggiornataIl.trim();
+  }
+  if (typeof record.soloId === "boolean") {
+    details.soloId = record.soloId;
+  }
+  if (typeof record.operazioniCambiate === "number" && Number.isFinite(record.operazioniCambiate)) {
+    details.operazioniCambiate = record.operazioniCambiate;
+  }
+  return Object.keys(details).length > 0 ? details : undefined;
+}
+
 /**
  * Estrae `{ error: { code, message } }` dal contratto d'errore di YACA (e dalla forma
  * piatta `{ error, code, message }` usata da Stremio), senza mai riflettere il corpo intero.
  */
-function parseRemoteError(body: unknown): { code?: string; message?: string } {
+function parseRemoteError(body: unknown): {
+  code?: string;
+  message?: string;
+  details?: YacaErrorDiagnostic;
+} {
   if (!body || typeof body !== "object") return {};
   const record = body as Record<string, unknown>;
   const err = record.error;
   if (err && typeof err === "object") {
     const nested = err as Record<string, unknown>;
+    const details = extractErrorDiagnostic(nested);
     return {
       code: typeof nested.code === "string" ? nested.code : undefined,
       message: typeof nested.message === "string" ? nested.message : undefined,
+      ...(details ? { details } : {}),
     };
   }
   if (typeof err === "string" && err.trim()) {
+    const details = extractErrorDiagnostic(record);
     return {
       code: typeof record.code === "string" ? record.code : undefined,
       message: err.trim(),
+      ...(details ? { details } : {}),
     };
   }
+  const details = extractErrorDiagnostic(record);
   return {
     code: typeof record.code === "string" ? record.code : undefined,
     message: typeof record.message === "string" ? record.message : undefined,
+    ...(details ? { details } : {}),
   };
 }
 
@@ -1036,6 +1095,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
         message: parsedErr.message ?? `Errore YACA (HTTP ${res.status}).`,
         status: res.status,
         kind: "http",
+        ...(parsedErr.details ? { details: parsedErr.details } : {}),
       });
     }
 
@@ -1996,6 +2056,76 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       method: "POST",
       body: JSON.stringify(body),
     });
+  /**
+   * Legge in blocco i metadati Tier 1 dei semi da `POST /api/agent/v1/semi/dettagli`
+   * (YACA v4 §4.5b), spezzando le chiavi canoniche in chunk da ≤100 elementi.
+   */
+  const getSeedDetailsBatchForInstance = async (
+    instanceId: string,
+    chiavi: readonly string[],
+  ): Promise<YacaSeedDetailItem[]> => {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const rawKey of chiavi) {
+      const parsed = parseChiaveSeme(rawKey);
+      if (!parsed) continue;
+      const canonical = chiaveSeme(parsed.medium, parsed.tmdbId);
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      unique.push(canonical);
+    }
+    if (unique.length === 0) return [];
+
+    const items: YacaSeedDetailItem[] = [];
+    for (let offset = 0; offset < unique.length; offset += YACA_SEED_DETAILS_BATCH_MAX) {
+      const chunk = unique.slice(offset, offset + YACA_SEED_DETAILS_BATCH_MAX);
+      const payload = await requestForInstance(
+        instanceId,
+        "/api/agent/v1/semi/dettagli",
+        {
+          method: "POST",
+          body: JSON.stringify({ chiavi: chunk }),
+        },
+      );
+      const rawDettagli = asRecord(payload).dettagli;
+      if (!Array.isArray(rawDettagli)) continue;
+      for (const rawEntry of rawDettagli) {
+        const entry = asRecord(rawEntry);
+        const parsed = parseChiaveSeme(entry.chiave);
+        const tmdbId =
+          typeof entry.tmdbId === "number" && Number.isSafeInteger(entry.tmdbId) && entry.tmdbId > 0
+            ? entry.tmdbId
+            : parsed?.tmdbId;
+        const medium =
+          parsed?.medium ?? normalizeExploreMedia(entry.medium);
+        if (!tmdbId || !medium) continue;
+        const chiave = chiaveSeme(medium, tmdbId);
+        const generi = Array.isArray(entry.generi)
+          ? entry.generi.filter((g): g is string => typeof g === "string" && g.trim().length > 0)
+          : [];
+        const anno =
+          typeof entry.anno === "number" && Number.isFinite(entry.anno)
+            ? String(Math.trunc(entry.anno))
+            : asNonEmptyString(entry.anno);
+        const voto =
+          typeof entry.voto === "number" && Number.isFinite(entry.voto)
+            ? entry.voto
+            : null;
+        items.push({
+          chiave,
+          tmdbId,
+          medium,
+          titolo: asNonEmptyString(entry.titolo),
+          generi,
+          anno,
+          voto,
+          anime: entry.anime === true,
+          trovato: entry.trovato !== false,
+        });
+      }
+    }
+    return items;
+  };
 
   return {
     baseUrl,
@@ -2015,6 +2145,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     deleteProfileForInstance,
     getStateForInstance,
     getRowsForInstance,
+    getSeedDetailsBatchForInstance,
     getPreviewForInstance,
     getExploreForInstance,
     toggleExploreCatalogForInstance,
