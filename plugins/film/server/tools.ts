@@ -18,10 +18,15 @@ import {
   type FilmMedium,
 } from "./detail";
 import {
+  CURA_MAX_OPS,
+  CureEditError,
   SEME_CHIAVE_PATTERN,
+  applicaDeltaCura,
   chiaveSeme,
   parseChiaveSeme,
   unisciSemiAnteprima,
+  type CuraDeltaInput,
+  type CuraOperazione,
   type SemeCura,
 } from "../shared/cureEditing";
 import {
@@ -55,6 +60,7 @@ import {
   extractLiveRowIds,
   extractRequestedOrder,
   findMissingCureRowIds,
+  validateSemiMotoreOps,
   verifyRequestedOrder,
 } from "./cureValidation";
 import { translateYacaCureError } from "./errorTranslation";
@@ -108,6 +114,7 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   anteprima: "Genero l'anteprima...",
   dettaglio_titolo: "Leggo la scheda del titolo...",
   analizza_home: "Analizzo la qualità della home...",
+  modifica_cura: "Applico le modifiche alla cura...",
   scrivi_cura: "Salvo e compilo la cura...",
   compila: "Compilo la home...",
   istantanee: "Leggo le istantanee salvate...",
@@ -547,6 +554,29 @@ const CureOperationSchema = Type.Union(
     ),
     Type.Object(
       {
+        op: Type.Literal("riga.semiMotore"),
+        rowId: RowIdSchema,
+        aggiungi: Type.Optional(
+          Type.Array(SemeChiaveSchema, {
+            maxItems: MAX_SEEDS_PER_ROW,
+            description: `Chiavi tipizzate (\`movie:<id>\` | \`tv:<id>\`, mai numeri nudi) da aggiungere alla riga del motore (max ${MAX_SEEDS_PER_ROW}).`,
+          }),
+        ),
+        togli: Type.Optional(
+          Type.Array(SemeChiaveSchema, {
+            maxItems: MAX_SEEDS_PER_ROW,
+            description: `Chiavi tipizzate (\`movie:<id>\` | \`tv:<id>\`, mai numeri nudi) da togliere dalla riga del motore (max ${MAX_SEEDS_PER_ROW}).`,
+          }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Aggiunge e/o toglie semi solo tipizzati (`movie:<id>` | `tv:<id>`, mai numeri nudi) solo su righe del motore (almeno uno tra `aggiungi` e `togli` non vuoto).",
+      },
+    ),
+    Type.Object(
+      {
         op: Type.Literal("riga.sposta"),
         seme: SemeCuraSchema,
         da: RowIdSchema,
@@ -600,9 +630,80 @@ const CureOperationSchema = Type.Union(
   ],
   {
     description:
-      "Una delle 10 operazioni ammesse della cura (lista chiusa, campo discriminante `op`).",
+      "Una delle 11 operazioni ammesse della cura (lista chiusa, campo discriminante `op`).",
   },
 );
+
+const DeltaCureParamsSchema = Type.Object({
+  aggiungiRiga: Type.Optional(
+    Type.Object(
+      {
+        rowId: Type.Optional(AgentRowIdSchema),
+        nome: RowNameSchema,
+        semi: SeedListSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Aggiunge una nuova riga dell'agente conservando tutte le righe esistenti.",
+      },
+    ),
+  ),
+  modificaRiga: Type.Optional(
+    Type.Object(
+      {
+        rowId: RowIdSchema,
+        nome: Type.Optional(RowNameSchema),
+        semi: Type.Optional(SeedListSchema),
+        acceso: Type.Optional(
+          Type.Boolean({
+            description: "true per accendere la riga, false per spegnerla.",
+          }),
+        ),
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Modifica nome, stato e/o semi (sostituisce il set; sulle righe motore usa chiavi tipizzate via `riga.semiMotore`).",
+      },
+    ),
+  ),
+  rimuoviRiga: Type.Optional(
+    Type.Object(
+      {
+        rowId: RowIdSchema,
+      },
+      {
+        additionalProperties: false,
+        description:
+          "Rimuove una riga dell'agente (toglie le sue op/macro collegate) o spegne una riga del motore (`riga.stato acceso: false`).",
+      },
+    ),
+  ),
+  ordina: Type.Optional(
+    Type.Array(RowIdSchema, {
+      minItems: 1,
+      maxItems: MAX_ROWS,
+      description: `Nuovo ordine esplicito delle righe senza duplicati (max ${MAX_ROWS}).`,
+    }),
+  ),
+  operazioni: Type.Optional(
+    Type.Array(CureOperationSchema, {
+      maxItems: MAX_CURE_OPS,
+      description:
+        "Delta grezzo opzionale con una o più delle 10 operazioni puntuali/macro (escluso `cura.svuota`, che resta solo su `scrivi_cura`).",
+    }),
+  ),
+  expectedVersion: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        "Versione attesa opzionale della cura. Se omessa viene letta server-side da `GET /cure`; su `conflitto_versione` il tool rilegge e ritenta una volta.",
+    }),
+  ),
+  completo: OptionalCompleto,
+  profileId: OptionalProfileId,
+});
 
 const WriteCureParamsSchema = Type.Object({
   operazioni: Type.Array(CureOperationSchema, {
@@ -3120,10 +3221,397 @@ export function createTools(
     },
 
     {
+      name: "modifica_cura",
+      label: FILM_TOOL_LABELS.modifica_cura!,
+      description:
+        "Applica un delta alla cura viva senza ricopiare tutte le operazioni (`GET /cure` → applica modifiche → `PUT /cure` → auto-compile). Usalo per tutti i ritocchi incrementali (`aggiungiRiga`, `modificaRiga` con `semi` che sostituisce il set, `rimuoviRiga` che rimuove le righe agente o spegne quelle motore, `ordina`, oppure `operazioni` grezze incluse `riga.semiMotore`). `expectedVersion` è opzionale (default: letta server-side); su `409 conflitto_versione` rilegge la cura e riapplica il delta una volta (`ritentativi`). Rispetta il limite di 30 operazioni; `cura.svuota` resta solo su `scrivi_cura` con card di conferma.",
+      parameters: DeltaCureParamsSchema,
+      async execute(_toolCallId: string, params: Static<typeof DeltaCureParamsSchema>) {
+        return runCall(async (instanceId) => {
+          const profileId = params.profileId?.trim() || undefined;
+          const completo = params.completo === true;
+
+          // `cura.svuota` è distruttivo e deve passare dalla card confirm di `scrivi_cura`.
+          if (params.operazioni?.some((op) => op.op === "cura.svuota")) {
+            return {
+              status: "error",
+              code: "richiesta_non_valida",
+              httpStatus: 400,
+              message:
+                "`cura.svuota` non è ammesso in `modifica_cura`: usa `scrivi_cura` con `[{ op: \"cura.svuota\" }]` per aprire la card di conferma.",
+              hint: "Per azzerare l'intera cura usa `scrivi_cura` con la sola operazione `cura.svuota` e attendi la conferma con `hitl_wait`.",
+            };
+          }
+
+          const delta: CuraDeltaInput = {
+            ...(params.aggiungiRiga !== undefined ? { aggiungiRiga: params.aggiungiRiga } : {}),
+            ...(params.modificaRiga !== undefined ? { modificaRiga: params.modificaRiga } : {}),
+            ...(params.rimuoviRiga !== undefined ? { rimuoviRiga: params.rimuoviRiga } : {}),
+            ...(params.ordina !== undefined ? { ordina: params.ordina } : {}),
+            ...(params.operazioni !== undefined
+              ? { operazioni: params.operazioni as CuraOperazione[] }
+              : {}),
+          };
+
+          const readState = async () => {
+            const qs = buildQuery({ profileId });
+            const [rawCure, rawRows] = await Promise.all([
+              yaca.requestForInstance(instanceId, `/api/agent/v1/cure${qs}`, {
+                method: "GET",
+              }),
+              yaca.requestForInstance(instanceId, `/api/agent/v1/rows${qs}`, {
+                method: "GET",
+              }),
+            ]);
+            const curePayload = asRecord(rawCure);
+            const version =
+              typeof curePayload.versione === "number" && Number.isFinite(curePayload.versione)
+                ? curePayload.versione
+                : 0;
+            const currentOps = (
+              Array.isArray(curePayload.operazioni) ? curePayload.operazioni : []
+            ) as CuraOperazione[];
+            const { ids: liveRowIds, rowsById } = extractLiveRowIds(rawRows);
+            return { version, currentOps, liveRowIds, rowsById };
+          };
+
+          const buildAndValidate = (
+            currentOps: readonly CuraOperazione[],
+            liveRowIds: ReadonlySet<string>,
+            rowsById: ReadonlyMap<string, Record<string, unknown>>,
+          ):
+            | { ok: true; ops: CuraOperazione[] }
+            | { ok: false; error: Record<string, unknown> } => {
+            let nextOps: CuraOperazione[];
+            try {
+              nextOps = applicaDeltaCura(currentOps, rowsById, delta);
+            } catch (err) {
+              if (err instanceof CureEditError) {
+                if (err.code === "limite_operazioni") {
+                  return {
+                    ok: false,
+                    error: {
+                      status: "error",
+                      code: err.code,
+                      httpStatus: 400,
+                      limite: CURA_MAX_OPS,
+                      message: err.message,
+                      hint: "Rimuovi righe dell'agente inutilizzate con `rimuoviRiga`, unisci righe simili o usa `scrivi_cura` per riscrivere la cura in modo più compatto.",
+                    },
+                  };
+                }
+                if (err.code === "delta_row_non_trovata") {
+                  return {
+                    ok: false,
+                    error: {
+                      status: "error",
+                      code: "row_id_non_trovato",
+                      httpStatus: 400,
+                      message: err.message,
+                      hint: "Rileggi `righe` e `cura` per ottenere gli id aggiornati e riprova.",
+                    },
+                  };
+                }
+                return {
+                  ok: false,
+                  error: {
+                    status: "error",
+                    code: "richiesta_non_valida",
+                    httpStatus: 400,
+                    message: err.message,
+                  },
+                };
+              }
+              throw err;
+            }
+
+            const missing = findMissingCureRowIds(nextOps, liveRowIds);
+            if (missing) {
+              return {
+                ok: false,
+                error: {
+                  status: "error",
+                  code: missing.code,
+                  httpStatus: 400,
+                  missingRowIds: missing.missingRowIds,
+                  message: missing.message,
+                  hint: missing.hint,
+                },
+              };
+            }
+
+            const { addedInBatch } = collectCureRowIds(nextOps);
+            const semiMotoreErr = validateSemiMotoreOps(nextOps, rowsById, addedInBatch);
+            if (semiMotoreErr) {
+              return {
+                ok: false,
+                error: {
+                  status: "error",
+                  code: semiMotoreErr.code,
+                  httpStatus: 400,
+                  rowId: semiMotoreErr.rowId,
+                  message: semiMotoreErr.message,
+                  hint: semiMotoreErr.hint,
+                },
+              };
+            }
+
+            return { ok: true, ops: nextOps };
+          };
+
+          const sendPut = async (
+            ops: readonly CuraOperazione[],
+            expectedVersion: number,
+          ) => {
+            const body: Record<string, unknown> = {
+              operazioni: ops,
+              expectedVersion,
+            };
+            if (profileId) body.profileId = profileId;
+            return asRecord(
+              await yaca.requestForInstance(instanceId, "/api/agent/v1/cure", {
+                method: "PUT",
+                body: JSON.stringify(body),
+              }),
+            );
+          };
+
+          const handlePut400 = (
+            err: YacaApiError,
+            ops: readonly CuraOperazione[],
+            rowsById: ReadonlyMap<string, Record<string, unknown>>,
+          ) => {
+            const translated = translateYacaCureError(err, ops, rowsById);
+            if (!translated.translated) return null;
+            const hint = hintForYacaError(err);
+            return {
+              status: "error" as const,
+              code: err.code,
+              httpStatus: err.status,
+              message: translated.message,
+              ...(translated.conflitti ? { conflitti: translated.conflitti } : {}),
+              ...(hint ? { hint } : {}),
+            };
+          };
+
+          const initial = await readState();
+          const firstBuilt = buildAndValidate(
+            initial.currentOps,
+            initial.liveRowIds,
+            initial.rowsById,
+          );
+          if (!firstBuilt.ok) return { ...firstBuilt.error, ritentativi: 0 };
+
+          const firstExpectedVersion =
+            params.expectedVersion !== undefined ? params.expectedVersion : initial.version;
+          let ritentativi = 0;
+          let curePayload: Record<string, unknown>;
+          let finalOps = firstBuilt.ops;
+          let beforeById = initial.rowsById;
+
+          try {
+            curePayload = await sendPut(finalOps, firstExpectedVersion);
+          } catch (err) {
+            if (
+              err instanceof YacaApiError &&
+              err.status === 409 &&
+              err.code === "conflitto_versione"
+            ) {
+              // Rilegge la cura e riapplica il delta una sola volta se compatibile.
+              ritentativi = 1;
+              const fresh = await readState();
+              if (fresh.version === firstExpectedVersion) {
+                return {
+                  status: "error",
+                  code: "conflitto_versione",
+                  httpStatus: 409,
+                  versioneAttuale: fresh.version,
+                  ritentativi,
+                  message: `Conflitto di versione persistente sulla cura (versione attuale: ${fresh.version}).`,
+                  hint: "Rileggi `cura` e `righe` per verificare le modifiche concorrenti e riprova.",
+                };
+              }
+              const retryBuilt = buildAndValidate(
+                fresh.currentOps,
+                fresh.liveRowIds,
+                fresh.rowsById,
+              );
+              if (!retryBuilt.ok) {
+                return {
+                  status: "error",
+                  code: "conflitto_versione",
+                  httpStatus: 409,
+                  versioneAttuale: fresh.version,
+                  ritentativi,
+                  motivoIncompatibilita: retryBuilt.error.code,
+                  message: `Conflitto di versione (versione attuale: ${fresh.version}): il delta non è più applicabile (${String(retryBuilt.error.message)}).`,
+                  hint: "Rileggi `cura` e `righe` per vedere lo stato aggiornato e riprova.",
+                };
+              }
+              finalOps = retryBuilt.ops;
+              beforeById = fresh.rowsById;
+              try {
+                curePayload = await sendPut(finalOps, fresh.version);
+              } catch (retryErr) {
+                if (
+                  retryErr instanceof YacaApiError &&
+                  retryErr.status === 409 &&
+                  retryErr.code === "conflitto_versione"
+                ) {
+                  return {
+                    status: "error",
+                    code: "conflitto_versione",
+                    httpStatus: 409,
+                    versioneAttuale: fresh.version,
+                    ritentativi,
+                    message: `Conflitto di versione irrecuperabile dopo ${ritentativi} ritentativo (ultima versione letta: ${fresh.version}).`,
+                    hint: "Rileggi `cura` e `righe` e riprova quando non ci sono altre modifiche concorrenti.",
+                  };
+                }
+                if (retryErr instanceof YacaApiError && retryErr.status === 400) {
+                  const translated = handlePut400(retryErr, finalOps, beforeById);
+                  if (translated) return { ...translated, ritentativi };
+                }
+                throw retryErr;
+              }
+            } else if (err instanceof YacaApiError && err.status === 400) {
+              const translated = handlePut400(err, finalOps, beforeById);
+              if (translated) return { ...translated, ritentativi: 0 };
+              throw err;
+            } else {
+              throw err;
+            }
+          }
+
+          const savedCure = compactCureResponse(curePayload);
+          const cureOut = completo ? savedCure : compactCureSummary(savedCure);
+          invalidateAfterWrite(filmCureTopics(profileId));
+
+          const compileInit: RequestInit = profileId
+            ? { method: "POST", body: JSON.stringify({ profileId }) }
+            : { method: "POST" };
+          const compiled = await compileWithRetry(
+            () => yaca.requestForInstance(instanceId, "/api/agent/v1/compile", compileInit),
+            compileRetryDelaysMs,
+          );
+
+          const requestedOrder = extractRequestedOrder(finalOps);
+          if (!compiled.ok) {
+            const attemptNote =
+              compiled.tentativi > 1 ? ` dopo ${compiled.tentativi} tentativi` : "";
+            return {
+              status: "partial",
+              esito: "errore",
+              ritentativi,
+              tentativi: compiled.tentativi,
+              curaVersione: savedCure.versione,
+              message: `Cura aggiornata, compilazione fallita${attemptNote}: la home precedente resta online.`,
+              ...(curePayload.versioni !== undefined ? { versioni: curePayload.versioni } : {}),
+              cura: cureOut,
+              compilazione: {
+                esito: "errore",
+                tentativi: compiled.tentativi,
+                ...toErrorInfo(compiled.error),
+              },
+            };
+          }
+
+          const compilePayload = compiled.payload;
+          const orderCheck =
+            requestedOrder !== null
+              ? verifyRequestedOrder(
+                  requestedOrder,
+                  extractEffectiveRowOrder(compilePayload),
+                )
+              : null;
+          const orderFailed = orderCheck !== null && !orderCheck.ok;
+
+          if (completo) {
+            return {
+              status: orderFailed ? "partial" : "ok",
+              ...(orderFailed ? { message: orderCheck.avviso } : {}),
+              ...(compilePayload.versioni !== undefined
+                ? { versioni: compilePayload.versioni }
+                : {}),
+              curaVersione: savedCure.versione,
+              ritentativi,
+              tentativi: compiled.tentativi,
+              cura: savedCure,
+              compilazione: {
+                esito: "ok",
+                tentativi: compiled.tentativi,
+                ...compactCompileResponse(compilePayload),
+              },
+              ...(orderCheck !== null
+                ? {
+                    ordineVerificato: orderCheck.ok,
+                    ...(orderFailed
+                      ? {
+                          idSpariti: orderCheck.idSpariti,
+                          ordineRichiesto: orderCheck.ordineRichiesto,
+                          ordineEffettivo: orderCheck.ordineEffettivo,
+                          avviso: orderCheck.avviso,
+                        }
+                      : {}),
+                  }
+                : {}),
+            };
+          }
+
+          const compileDelta = compactCompileDelta(compilePayload, {
+            tentativi: compiled.tentativi,
+            beforeById,
+          });
+          return {
+            status: orderFailed ? "partial" : "ok",
+            esito: orderFailed ? "partial" : "ok",
+            ...(orderFailed ? { message: orderCheck.avviso } : {}),
+            ...(compileDelta.versioni !== undefined ? { versioni: compileDelta.versioni } : {}),
+            curaVersione: savedCure.versione,
+            ritentativi,
+            cura: cureOut,
+            istantaneaId: compileDelta.istantaneaId,
+            creataIl: compileDelta.creataIl,
+            durataMs: compileDelta.durataMs,
+            ...(compileDelta.segnaliDopo !== undefined
+              ? { segnaliDopo: compileDelta.segnaliDopo }
+              : {}),
+            tentativi: compiled.tentativi,
+            totaleRighe: compileDelta.totaleRighe,
+            troncato: compileDelta.troncato,
+            ...("righeCambiate" in compileDelta
+              ? { righeCambiate: compileDelta.righeCambiate }
+              : { righe: compileDelta.righe }),
+            compilazione: {
+              esito: "ok",
+              istantaneaId: compileDelta.istantaneaId,
+              durataMs: compileDelta.durataMs,
+              totaleRighe: compileDelta.totaleRighe,
+              tentativi: compiled.tentativi,
+            },
+            ...(orderCheck !== null
+              ? {
+                  ordineVerificato: orderCheck.ok,
+                  ...(orderFailed
+                    ? {
+                        idSpariti: orderCheck.idSpariti,
+                        ordineRichiesto: orderCheck.ordineRichiesto,
+                        ordineEffettivo: orderCheck.ordineEffettivo,
+                        avviso: orderCheck.avviso,
+                      }
+                    : {}),
+                }
+              : {}),
+          };
+        });
+      },
+    },
+
+    {
       name: "scrivi_cura",
       label: FILM_TOOL_LABELS.scrivi_cura!,
       description:
-        "Scrive la cura del profilo attivo (`PUT /api/agent/v1/cure` con le 10 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>`. Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
+        "Riscrive l'intera cura del profilo attivo (`PUT /api/agent/v1/cure` con le 11 operazioni ammesse, max 30 per richiesta, 24 righe, 32 caratteri per nome, 20 semi per riga) e, se il salvataggio riesce, lancia automaticamente `POST /api/agent/v1/compile` (con retry breve su `409 compilazione_in_corso`). Per ritocchi incrementali preferisci `modifica_cura`; usa `scrivi_cura` solo per riscritture complete o per `cura.svuota`. Prima del PUT valida i `rowId` citati in `riga.ordina`/`riga.stato`/`riga.rinomina`/`riga.togli`/`riga.semi`/`riga.semiMotore`/`riga.separa`/`riga.unisci`/`riga.sposta` contro l'istantanea viva (`/rows`) e dopo la compilazione verifica che l'ordine effettivo corrisponda a quello richiesto. I campi seme accettano tmdbId numerici oppure chiavi tipizzate `movie:<id>` | `tv:<id>` (`riga.semiMotore` solo tipizzate, solo righe motore). Di default restituisce un riassunto/delta compatto senza i titoli completi; passa `completo: true` per l'istantanea intera. Eccezione: `cura.svuota` (unica operazione) apre una card di conferma HITL da aspettare con `hitl_wait`.",
       parameters: WriteCureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof WriteCureParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3162,9 +3650,9 @@ export function createTools(
             };
           }
 
-          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07):
-          // blocca il PUT se una riga è sparita tra lettura e scrittura.
-          const { referenced } = collectCureRowIds(params.operazioni);
+          // Pre-validazione dei rowId citati contro l'istantanea viva (ticket film-v3/07, film-v4/03):
+          // blocca il PUT se una riga è sparita tra lettura e scrittura o `riga.semiMotore` viola i vincoli.
+          const { referenced, addedInBatch } = collectCureRowIds(params.operazioni);
           let beforeById: Map<string, Record<string, unknown>> | undefined;
           if (referenced.length > 0) {
             const rowsQs = buildQuery({ profileId });
@@ -3183,6 +3671,21 @@ export function createTools(
                 missingRowIds: missing.missingRowIds,
                 message: missing.message,
                 hint: missing.hint,
+              };
+            }
+            const semiMotoreErr = validateSemiMotoreOps(
+              params.operazioni,
+              rowsById,
+              addedInBatch,
+            );
+            if (semiMotoreErr) {
+              return {
+                status: "error",
+                code: semiMotoreErr.code,
+                httpStatus: 400,
+                rowId: semiMotoreErr.rowId,
+                message: semiMotoreErr.message,
+                hint: semiMotoreErr.hint,
               };
             }
             beforeById = rowsById;

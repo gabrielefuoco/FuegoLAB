@@ -1,6 +1,8 @@
+import { parseChiaveSeme } from "../shared/cureEditing";
+
 /**
  * Pre-validazione dei `rowId` e verifica dell'ordine post-scrittura per la cura YACA
- * (ticket film-v3/07).
+ * (ticket film-v3/07, film-v4/03).
  *
  * Perché: YACA può ignorare silenziosamente un `rowId` stantio in `PUT /api/agent/v1/cure`
  * quando la riga è scomparsa tra la lettura e la scrittura. Controllare gli id contro
@@ -22,7 +24,8 @@ function asNonEmptyString(value: unknown): string | null {
 
 /**
  * Raccoglie gli id citati da operazioni che richiedono righe già esistenti
- * (`riga.ordina`, `riga.stato`, `riga.rinomina`, `riga.togli`), più gli eventuali
+ * (`riga.ordina`, `riga.stato`, `riga.rinomina`, `riga.togli`, `riga.semi`,
+ * `riga.semiMotore`, `riga.separa`, `riga.unisci`, `riga.sposta`), più gli eventuali
  * `rowId` introdotti nella stessa richiesta da `riga.aggiungi` (così è lecito creare
  * e ordinare/rinominare la stessa riga in un unico `PUT /cure`).
  */
@@ -50,15 +53,97 @@ export function collectCureRowIds(operazioni: readonly unknown[]): {
     } else if (
       kind === "riga.stato" ||
       kind === "riga.rinomina" ||
-      kind === "riga.togli"
+      kind === "riga.togli" ||
+      kind === "riga.semi" ||
+      kind === "riga.semiMotore" ||
+      kind === "riga.separa"
     ) {
       pushRef(op.rowId);
     } else if (kind === "riga.ordina" && Array.isArray(op.ids)) {
       for (const rawId of op.ids) pushRef(rawId);
+    } else if (kind === "riga.unisci" && Array.isArray(op.righe)) {
+      for (const rawId of op.righe) pushRef(rawId);
+    } else if (kind === "riga.sposta") {
+      pushRef(op.da);
+      pushRef(op.a);
     }
   }
 
   return { referenced, addedInBatch };
+}
+
+/**
+ * Valida i vincoli specifici dell'11ª operazione `riga.semiMotore`:
+ * - solo chiavi tipizzate (`movie:<id>` | `tv:<id>`, mai numeri nudi);
+ * - almeno uno tra `aggiungi` e `togli` non vuoto;
+ * - solo righe con `origine: "motore"` (su righe dell'agente indica di usare `riga.semi`).
+ */
+export function validateSemiMotoreOps(
+  operazioni: readonly unknown[],
+  liveRowsById: ReadonlyMap<string, Record<string, unknown>>,
+  addedInBatch: ReadonlySet<string> = new Set(),
+): {
+  code: "richiesta_non_valida";
+  rowId: string;
+  message: string;
+  hint: string;
+} | null {
+  for (const rawOp of operazioni) {
+    const op = asRecord(rawOp);
+    if (op.op !== "riga.semiMotore") continue;
+
+    const rowId = asNonEmptyString(op.rowId);
+    if (!rowId) {
+      return {
+        code: "richiesta_non_valida",
+        rowId: "",
+        message: "`riga.semiMotore` richiede un `rowId` valido.",
+        hint: "Indica il `rowId` di una riga del motore letto con `righe`.",
+      };
+    }
+
+    const rawAggiungi = op.aggiungi;
+    const rawTogli = op.togli;
+    const aggiungi = Array.isArray(rawAggiungi) ? rawAggiungi : [];
+    const togli = Array.isArray(rawTogli) ? rawTogli : [];
+    if (aggiungi.length === 0 && togli.length === 0) {
+      return {
+        code: "richiesta_non_valida",
+        rowId,
+        message: `\`riga.semiMotore\` su "${rowId}" richiede almeno un seme in \`aggiungi\` o \`togli\`.`,
+        hint: "Passa una o più chiavi tipizzate `movie:<id>` o `tv:<id>`.",
+      };
+    }
+
+    for (const [field, list] of [
+      ["aggiungi", aggiungi],
+      ["togli", togli],
+    ] as const) {
+      for (const item of list) {
+        if (!parseChiaveSeme(item)) {
+          return {
+            code: "richiesta_non_valida",
+            rowId,
+            message: `\`riga.semiMotore.${field}\` su "${rowId}" accetta solo chiavi tipizzate \`movie:<id>\` o \`tv:<id>\` (valore rifiutato: ${String(item)}).`,
+            hint: "Usa il formato `movie:<id>` per i film o `tv:<id>` per le serie (mai numeri nudi).",
+          };
+        }
+      }
+    }
+
+    const liveRow = liveRowsById.get(rowId);
+    const isAgent = addedInBatch.has(rowId) || liveRow?.origine === "agente";
+    if (isAgent) {
+      return {
+        code: "richiesta_non_valida",
+        rowId,
+        message: `La riga "${rowId}" è dell'agente: \`riga.semiMotore\` vale solo per le righe del motore.`,
+        hint: "Usa `riga.semi` per modificare i semi delle righe dell'agente.",
+      };
+    }
+  }
+
+  return null;
 }
 
 /** Estrae l'insieme di `rowId` presenti nel payload di `GET /api/agent/v1/rows`. */
