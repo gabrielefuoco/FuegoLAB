@@ -247,6 +247,10 @@ export interface YacaRisoluzioneSospetta {
   chiaveSuggerita?: string | null;
   alternative?: YacaRisoluzioneSospettaAlternative[];
   ignorato?: boolean;
+  /** YACA v8 §8: `"errore"` | `"provenienza"` (opzionale finché il backend non lo espone). */
+  gravita?: string | null;
+  /** YACA v8 §8: true per casi che richiedono intervento reale. */
+  richiedeIntervento?: boolean;
 }
 
 export interface YacaStateResult {
@@ -818,6 +822,7 @@ export function normalizeYacaRisoluzioniSospette(raw: unknown): YacaRisoluzioneS
           .filter((item): item is YacaRisoluzioneSospettaAlternative => item !== null)
       : undefined;
 
+    const gravita = asNonEmptyString(rec.gravita);
     out.push({
       itemId,
       ...(rawItemId ? { rawItemId } : {}),
@@ -826,6 +831,10 @@ export function normalizeYacaRisoluzioniSospette(raw: unknown): YacaRisoluzioneS
       ...(chiaveSuggerita ? { chiaveSuggerita } : {}),
       ...(alternative && alternative.length > 0 ? { alternative } : {}),
       ...(typeof rec.ignorato === "boolean" ? { ignorato: rec.ignorato } : {}),
+      ...(gravita ? { gravita } : {}),
+      ...(typeof rec.richiedeIntervento === "boolean"
+        ? { richiedeIntervento: rec.richiedeIntervento }
+        : {}),
     });
   }
   return out;

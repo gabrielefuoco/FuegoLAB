@@ -74,6 +74,7 @@ import {
   type YacaExploreEntry,
   type YacaExploreGroupKey,
   type YacaIgnorato,
+  type YacaRisoluzioneSospetta,
   type YacaSeed,
 } from "./yacaClient";
 
@@ -170,6 +171,7 @@ const MAX_MANUAL_CATALOG_TITLES = 200;
 const MAX_MANUAL_CATALOG_NAME_CHARS = 80;
 const MAX_LIBRARY_ITEMS = 60;
 const MAX_SUSPICIOUS_LIBRARY_EXAMPLES = 5;
+const MAX_STATE_SUSPICIOUS_LIBRARY_EXAMPLES = 3;
 const MAX_IGNORATI = 20;
 const MAX_WATCHED_PREVIEW_ITEMS = 60;
 const STREMIO_REPAIR_PREVIEW_MAX_ITEMS = 25;
@@ -3876,6 +3878,56 @@ async function compileAfterCatalogChange(
 /**
  * Crea i tool di lettura (ticket 03) e scrittura (ticket 04) verso YACA per l'agente `yaca`.
  */
+/**
+ * Riepilogo compatto di `risoluzioniSospette` per `stato`: evita di duplicare
+ * l'elenco completo (es. 67 flag di provenienza) nel payload di orientamento.
+ * Se YACA v8 §8 espone `gravita`/`richiedeIntervento`, conta gli errori reali e
+ * li privilegia negli esempi; altrimenti ripiega sul conteggio per motivo.
+ */
+function summarizeLibreriaSospette(sospette: YacaRisoluzioneSospetta[]) {
+  const perMotivo: Record<string, number> = {};
+  const hasSeverity = sospette.some(
+    (s) => s.gravita !== undefined || s.richiedeIntervento !== undefined,
+  );
+  const erroriList: YacaRisoluzioneSospetta[] = [];
+
+  for (const s of sospette) {
+    const motivo = s.motivo ?? "sconosciuto";
+    perMotivo[motivo] = (perMotivo[motivo] ?? 0) + 1;
+    if (
+      s.richiedeIntervento === true ||
+      (typeof s.gravita === "string" && s.gravita.toLowerCase() === "errore")
+    ) {
+      erroriList.push(s);
+    }
+  }
+
+  // Se ci sono errori reali li mostriamo per primi; altrimenti i primi 3 sospetti.
+  const picked = (erroriList.length > 0 ? erroriList : sospette).slice(
+    0,
+    MAX_STATE_SUSPICIOUS_LIBRARY_EXAMPLES,
+  );
+  const esempi = picked.map((s) => ({
+    itemId: s.itemId,
+    ...(s.rawItemId ? { rawItemId: s.rawItemId } : {}),
+    titolo: s.titolo,
+    motivo: s.motivo,
+    ...(s.chiaveSuggerita ? { chiaveSuggerita: s.chiaveSuggerita } : {}),
+    ...(typeof s.ignorato === "boolean" ? { ignorato: s.ignorato } : {}),
+    ...(s.gravita ? { gravita: s.gravita } : {}),
+    ...(typeof s.richiedeIntervento === "boolean"
+      ? { richiedeIntervento: s.richiedeIntervento }
+      : {}),
+  }));
+
+  return {
+    totale: sospette.length,
+    ...(hasSeverity ? { errori: erroriList.length } : {}),
+    perMotivo,
+    esempi,
+  };
+}
+
 export function createTools(
   ctx: ToolContext,
   deps: FilmToolsDeps,
@@ -3929,7 +3981,7 @@ export function createTools(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, esempi }` da `/state.risoluzioniSospette`, con `chiaveSuggerita`, `alternative`, `ignorato` quando presenti), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, errori?, perMotivo, esempi }` con al massimo 3 esempi compatti e conteggio per motivo, senza duplicare `risoluzioniSospette`; per il dettaglio completo usa `libreria` o `libreria_stremio`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto` ed `esempi`, esclusi i titoli già in un post voti aperto o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -3991,13 +4043,12 @@ export function createTools(
           const allSospette = normalizeYacaRisoluzioniSospette(
             statePayload.risoluzioniSospette,
           );
-          const libreriaSospette = {
-            totale: allSospette.length,
-            esempi: allSospette.slice(0, MAX_SUSPICIOUS_LIBRARY_EXAMPLES),
-          };
+          const libreriaSospette = summarizeLibreriaSospette(allSospette);
+          // Esclude l'elenco completo `risoluzioniSospette` da `stato`: resta in `libreria`/`libreria_stremio`.
+          const { risoluzioniSospette: _risoluzioniSospette, ...stateRest } = statePayload;
 
           return {
-            ...statePayload,
+            ...stateRest,
             ignorati,
             ignoratiTotale: allIgnorati.length,
             ...(allIgnorati.length > MAX_IGNORATI ? { ignoratiTroncato: true } : {}),
