@@ -701,6 +701,53 @@ describe("ticket film-v5/08 — riga.nascondi (12ª op), anteprima vera righe sp
     ]);
   });
 
+  test("tool righe preserva anteprimabile esposto da YACA v5", async () => {
+    const { byName } = createHarness((call) => {
+      if (call.path.startsWith("/api/agent/v1/rows")) {
+        return jsonResponse({
+          versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
+          righe: [
+            {
+              rowId: "yaca_off_series",
+              catalog_id: "yaca_off_series",
+              nome: "Isekai",
+              ordine: 1,
+              origine: "motore",
+              stato: "spenta",
+              medium: "series",
+              anteprimabile: true,
+              semi: [101],
+              semiChiavi: ["tv:101"],
+              titoli: [{ key: "tv:202", tmdbId: 202, medium: "series", anime: true }],
+            },
+            {
+              rowId: "yaca_empty_movie",
+              catalog_id: "yaca_empty_movie",
+              nome: "Vuota",
+              ordine: 2,
+              origine: "motore",
+              stato: "spenta",
+              medium: "movie",
+              anteprimabile: false,
+              semi: [303],
+              semiChiavi: ["movie:303"],
+              titoli: [],
+            },
+          ],
+        });
+      }
+      return jsonResponse({ error: { code: "non_trovato", message: "unexpected" } }, 404);
+    });
+
+    const tool = byName.get("righe")!;
+    const raw = await tool.execute!("tc-righe", { titoliMax: 0 } as never, undefined, undefined, undefined as never);
+    const data = JSON.parse((raw.content[0] as { text: string }).text) as {
+      righe: Array<{ rowId: string; anteprimabile?: boolean }>;
+    };
+    expect(data.righe[0]?.anteprimabile).toBe(true);
+    expect(data.righe[1]?.anteprimabile).toBe(false);
+  });
+
   test("prompt e descrizioni dichiarano le 12 operazioni, riga.nascondi e righeMotore.nascoste", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("12 operazioni");
     expect(YACA_SYSTEM_PROMPT).toContain("riga.nascondi");

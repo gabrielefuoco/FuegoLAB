@@ -1860,6 +1860,9 @@ function compactRow(entry: unknown, maxTitoli: number) {
     // Chiavi canoniche allineate a `semi`: senza, l'agente non può scrivere cure
     // tipizzate (movie:1420 vs tv:1420) e finirebbe per indovinare il medium.
     semiChiavi: normalizzaSemiChiavi(row),
+    ...(typeof row.anteprimabile === "boolean"
+      ? { anteprimabile: row.anteprimabile }
+      : {}),
     totaleTitoli: rawTitoli.length,
     titoliTroncati: rawTitoli.length > maxTitoli,
     titoli: rawTitoli.slice(0, maxTitoli),
@@ -3901,7 +3904,7 @@ export function createTools(
       name: "righe",
       label: FILM_TOOL_LABELS.righe!,
       description:
-        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
+        `Legge le righe dell'istantanea viva con i titoli dentro: \`rowId\`, \`nome\`, \`ordine\`, \`origine\` (motore|agente), \`stato\` (accesa|spenta), \`medium\`, \`anteprimabile\` (quando esposto da YACA v5), \`semi\` (tmdbId), \`semiChiavi\` (chiavi canoniche allineate a \`semi\`: \`movie:<id>\` | \`tv:<id>\`, da passare a \`proponi_modifica\` e \`scrivi_cura\`), \`totaleTitoli\`, \`titoliTroncati\` e i \`titoli\`. Usa \`titoliMax\` (default ${MAX_TITLES_PER_ROW}, max ${MAX_TITLES_LIMIT}; 0 = solo nomi e conteggi; alias retrocompatibile \`maxTitoliPerRiga\`). Con \`dettagliSemi: true\` (o \`dettagli: true\`) passa \`?dettagli=1\` a YACA: quando YACA fornisce \`titoliDettagli\`/\`titoliTotale\`, riporta per ogni riga \`titoliTotale\`, \`titoliDettagli\` (compatti, troncati a \`titoliMax\`), \`anime\` (conteggio titoli anime serviti + semi anime) e \`semiDettagli\` (con fallback batch \`POST /api/agent/v1/semi/dettagli\` se \`semiDettagli\` assente).`,
       parameters: RowsParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof RowsParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4011,7 +4014,7 @@ export function createTools(
       name: "cura",
       label: FILM_TOOL_LABELS.cura!,
       description:
-        "Legge la cura salvata del profilo: `versione`, `aggiornataIl` e l'elenco delle `operazioni` dichiarate (rinomina, stato, ordina, aggiungi, togli, semi, sposta, unisci, separa, svuota). Usala sempre prima di `scrivi_cura` per conoscere `versione` e righe esistenti.",
+        "Legge la cura salvata del profilo: `versione`, `aggiornataIl` e l'elenco delle `operazioni` dichiarate (le 12 op ammesse: rinomina, stato, ordina, aggiungi, togli, nascondi, semi, semiMotore, sposta, unisci, separa, svuota). Usala sempre prima di `scrivi_cura` per conoscere `versione` e righe esistenti.",
       parameters: CureParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof CureParamsSchema>) {
         return runCall(async (instanceId) => {
