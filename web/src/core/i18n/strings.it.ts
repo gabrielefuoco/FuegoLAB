@@ -1633,6 +1633,7 @@ export const STRINGS_IT = {
     profileDeleteError: "Impossibile eliminare il profilo.",
     profileDeletedNotice: "Profilo \"{nome}\" eliminato.",
     profileCancel: "Annulla",
+    profileStremioShortLabel: "Stremio",
     profileStremioLinkLabel: "Sotto-profilo Stremio per \"{nome}\"",
     profileStremioUnlinked: "Nessun collegamento",
     profileStremioMasterTag: "Master",
@@ -1688,6 +1689,7 @@ export const STRINGS_IT = {
     hitlRepairStremioHeader: "Ripara libreria Stremio",
     hitlRepairStremioCount: "{count} item riparabili",
     hitlRepairStremioUnfixable: "{count} non riparabili",
+    hitlRepairStremioUnfixableSingular: "1 non riparabile",
     hitlRepairStremioIntro:
       "Confermando, YACA salverà prima uno snapshot e poi correggerà date e campi incoerenti degli item elencati.",
     hitlRepairStremioTruncated:
@@ -1738,6 +1740,11 @@ export const STRINGS_IT = {
     hitlAddonReceiptRejected: "Modifica addon annullata: nessuna operazione eseguita",
     hitlAddonReceiptRestoreRejected:
       "Ripristino snapshot annullato: collezione invariata",
+    hitlProfileAddonHeaderDefault: "Addon sotto-profilo Stremio",
+    hitlProfileAddonSummary:
+      "Azione {azione} sugli addon del sotto-profilo {profilo}.",
+    hitlProfileAddonReceiptDone: "Addon aggiornati ({azione}) per \"{profilo}\"",
+    hitlProfileAddonReceiptRejected: "Modifica addon annullata per \"{profilo}\"",
     /** Etichetta del medium nelle card HITL («Serie · Titolo» / «Film · Titolo»). */
     mediumMovie: "Film",
     mediumSeries: "Serie",

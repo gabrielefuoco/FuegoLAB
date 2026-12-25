@@ -1875,9 +1875,11 @@ function RepairStremioLibraryBody({
         </Chip>
         {draft.nonRiparabili ? (
           <Chip size="sm" tone="neutral">
-            {t("film.hitlRepairStremioUnfixable", {
-              count: String(draft.nonRiparabili),
-            })}
+            {draft.nonRiparabili === 1
+              ? t("film.hitlRepairStremioUnfixableSingular")
+              : t("film.hitlRepairStremioUnfixable", {
+                  count: String(draft.nonRiparabili),
+                })}
           </Chip>
         ) : null}
       </div>
@@ -2061,25 +2063,40 @@ function StremioProfileAddonBody({
   draft,
 }: HitlCardBodyProps<FilmStremioProfileAddonHitlPayload>) {
   // Mai mostrare `url`: solo `host` sanificato per evitare leak di token/config.
-  const targetLabel = draft.profiloNome ?? draft.stremioProfiloId;
+  const targetLabel = safeCardText(
+    draft.profiloNome?.trim() || draft.stremioProfiloId,
+  );
+  const host = safeCardHost(draft.host);
   return (
-    <div className="space-y-1.5 text-meta text-secondary">
+    <div
+      className="space-y-2.5 text-meta text-secondary"
+      data-testid="hitl-film-addon-profilo-stremio"
+    >
       <p>
-        Azione <strong className="text-primary">{draft.azione}</strong> sugli
-        addon del sotto-profilo{" "}
-        <strong className="text-primary">{targetLabel}</strong>.
+        {t("film.hitlProfileAddonSummary", {
+          azione: draft.azione,
+          profilo: targetLabel,
+        })}
       </p>
-      {draft.id ? (
-        <p className="text-micro">
-          Addon: <code className="text-data text-primary">{draft.id}</code>
+      {draft.id || host ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {draft.id ? (
+            <Chip size="sm" tone="neutral">
+              {safeCardText(draft.id)}
+            </Chip>
+          ) : null}
+          {host ? (
+            <Chip size="sm" tone="neutral">
+              {host}
+            </Chip>
+          ) : null}
+        </div>
+      ) : null}
+      {draft.motivo ? (
+        <p className="border-t border-subtle pt-2 text-micro">
+          {safeCardText(draft.motivo)}
         </p>
       ) : null}
-      {draft.host ? (
-        <p className="text-micro">
-          Host: <code className="text-data text-primary">{draft.host}</code>
-        </p>
-      ) : null}
-      {draft.motivo ? <p className="text-micro">{draft.motivo}</p> : null}
     </div>
   );
 }
@@ -2090,25 +2107,33 @@ function StremioProfileAddonReceipt({
   action: PendingAction<FilmStremioProfileAddonHitlPayload>;
 }) {
   const payload = action.payload;
-  const label = payload.profiloNome ?? payload.stremioProfiloId;
-  const title =
-    action.status === "rejected"
-      ? `Modifica addon annullata per "${label}"`
-      : `Addon aggiornati (${payload.azione}) per "${label}"`;
+  const label = safeCardText(
+    payload.profiloNome?.trim() || payload.stremioProfiloId,
+  );
+  const rejectedTitle = t("film.hitlProfileAddonReceiptRejected", {
+    profilo: label,
+  });
   return (
-    <HitlReceiptRow
-      status={action.status}
-      tone="accent"
-      title={title}
-      rejectedTitle={`Modifica addon annullata per "${label}"`}
-    />
+    <div data-testid="hitl-film-addon-profilo-stremio-receipt">
+      <HitlReceiptRow
+        status={action.status}
+        tone="accent"
+        title={t("film.hitlProfileAddonReceiptDone", {
+          azione: payload.azione,
+          profilo: label,
+        })}
+        rejectedTitle={rejectedTitle}
+        strikeRejected={false}
+        rejectedLabel={null}
+      />
+    </div>
   );
 }
 
 const stremioProfileAddonRenderer: HitlRendererEntry<FilmStremioProfileAddonHitlPayload> =
   {
     getHeader: (payload) => ({
-      label: payload.title || "Addon sotto-profilo Stremio",
+      label: payload.title || t("film.hitlProfileAddonHeaderDefault"),
       tone: "accent",
     }),
     CardBody: StremioProfileAddonBody,

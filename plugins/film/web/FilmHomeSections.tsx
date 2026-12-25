@@ -470,7 +470,9 @@ export function ProfileSwitcherCard({
                 {canLinkStremio && stremioProfiles && onLinkStremio ? (
                   <div className="pb-2.5 pl-6">
                     <label className="flex items-center gap-2 text-micro text-secondary">
-                      <span className="shrink-0">Stremio:</span>
+                      <span className="shrink-0">
+                        {t("film.profileStremioShortLabel")}:
+                      </span>
                       <select
                         data-testid={`film-stremio-link-${profile.id}`}
                         aria-label={t("film.profileStremioLinkLabel", {

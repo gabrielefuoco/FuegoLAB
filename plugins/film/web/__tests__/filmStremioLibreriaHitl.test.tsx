@@ -123,7 +123,7 @@ describe("card HITL libreria Stremio (ticket 03)", () => {
       container.querySelector('[data-testid="hitl-film-ripara-libreria-stremio"]'),
     ).not.toBeNull();
     expect(container.textContent).toContain("2 item riparabili");
-    expect(container.textContent).toContain("1 non riparabili");
+    expect(container.textContent).toContain("1 non riparabile");
     expect(container.textContent).toContain("tmdb:100");
     expect(container.textContent).toContain("_ctime, _mtime");
 
