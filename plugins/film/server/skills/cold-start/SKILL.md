@@ -38,9 +38,9 @@ Obiettivo: ottenere un set rapido di titoli reali e contrastati per separare il 
 
 ## Fase 2 — Voti a batch da 5
 
-1. Usa `yaca proponi_voti --candidati ...` (estensione prevista per il cold start; controlla `yaca help proponi_voti`) per creare la card `film.voti` con **Amato / Piaciuto / Non mi è piaciuto / Salta** su **5 titoli per volta**.
+1. Usa `yaca proponi_voti --candidati '["movie:438631","tv:1396"]'` (oppure `--json '{"candidati":["movie:438631","tv:1396"]}'`; accetta chiavi tipizzate `movie:<id>`/`tv:<id>`, `{ chiave }` o `{ tmdbId, medium? }`; controlla `yaca help proponi_voti`) per creare la card `film.voti` con **Amato / Piaciuto / Non mi è piaciuto / Salta** su **5 titoli per volta**.
 2. La card `film.voti` ha natura `post`: **non blocca il turno**, non aspettare risposta e **non chiamare `hitl_wait`**.
-3. **Fallback**: se `--candidati` non è disponibile nella versione corrente o l'utente preferisce rispondere in chat, raccogli i voti in testo e registra **solo quelli dichiarati esplicitamente dall'utente** con `yaca segna_gusto --tmdbId <chiave> --tipo loved|liked|negative` (chiave tipizzata `movie:<id>` o `tv:<id>`; mai voti dedotti).
+3. **Fallback testuale**: se l'utente preferisce rispondere in chat invece che nella card, raccogli i voti in testo e registra **solo quelli dichiarati esplicitamente dall'utente** con `yaca segna_gusto --tmdbId <chiave> --tipo loved|liked|negative` (chiave tipizzata `movie:<id>` o `tv:<id>`; mai voti dedotti).
 4. **Significato di «Salta»**: significa «non visto» o «non voglio votarlo». **Non è un negativo**, non scrive segnali e i titoli saltati non vengono riproposti (`ignoraSaltati: true` di default).
 5. Dopo la conferma dell'utente i segnali vengono scritti e la home si compila da sola. Ripeti a batch da 5 finché non arrivi a **~10–15 voti** o l'utente si ferma.
 

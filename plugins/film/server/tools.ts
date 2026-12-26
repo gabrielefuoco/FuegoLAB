@@ -1128,24 +1128,46 @@ const UnvotedWatchedParamsSchema = Type.Object({
   ),
 });
 
+const VoteCandidateSchema = Type.Union([
+  SemeChiaveSchema,
+  Type.Object(
+    { chiave: SemeChiaveSchema },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      tmdbId: SeedIdSchema,
+      medium: Type.Optional(FilmMediumSchema),
+    },
+    { additionalProperties: false },
+  ),
+]);
+
 const ProposeVotesParamsSchema = Type.Object({
+  candidati: Type.Optional(
+    Type.Array(VoteCandidateSchema, {
+      minItems: 1,
+      maxItems: FILM_VOTES_MAX_ITEMS,
+      description: `Lista di 1-${FILM_VOTES_MAX_ITEMS} titoli arbitrari da votare (es. cold start), senza leggere \`/seeds\`: chiavi tipizzate \`movie:<id>\`/\`tv:<id>\` (preferite), \`{ chiave }\` oppure \`{ tmdbId, medium? }\`. Se presente, ignora \`quanti\` e \`medium\` globale; i titoli già saltati restano esclusi salvo \`ignoraSaltati: false\`.`,
+    }),
+  ),
   quanti: Type.Optional(
     Type.Integer({
       minimum: 1,
       maximum: FILM_VOTES_MAX_ITEMS,
-      description: `Numero massimo di titoli visti senza voto da includere nella card (1-${FILM_VOTES_MAX_ITEMS}, default ${FILM_VOTES_MAX_ITEMS}).`,
+      description: `Numero massimo di titoli visti senza voto da includere nella card (1-${FILM_VOTES_MAX_ITEMS}, default ${FILM_VOTES_MAX_ITEMS}). Ignorato quando sono passati \`candidati\`.`,
     }),
   ),
   medium: Type.Optional(
     Type.Union([Type.Literal("movie"), Type.Literal("series")], {
       description:
-        "Medium esplicito dei titoli della card: se lo dichiari non serve la verifica incrociata (utile dopo un rifiuto medium_ambiguo).",
+        "Medium esplicito dei titoli della card (solo modalità semi): se lo dichiari non serve la verifica incrociata (utile dopo un rifiuto medium_ambiguo). Ignorato quando sono passati `candidati`.",
     }),
   ),
   ignoraSaltati: Type.Optional(
     Type.Boolean({
       description:
-        "Se true (default), esclude i titoli già saltati in precedenti card `film.voti`. Imposta false solo su richiesta esplicita per riproporli.",
+        "Se true (default), esclude i titoli già saltati in precedenti card `film.voti` (vale sia per i semi sia per `candidati`). Imposta false solo su richiesta esplicita per riproporli.",
     }),
   ),
   profileId: OptionalProfileId,
@@ -2192,6 +2214,131 @@ function isSeedSkipped(seed: YacaSeed, skipped: SkippedVoteSeeds): boolean {
   const key =
     seed.chiave ?? (seed.medium ? chiaveSeme(seed.medium, seed.tmdbId) : undefined);
   if (key && skipped.keys.has(key.toLowerCase())) return true;
+  return false;
+}
+
+interface NormalizedVoteCandidate {
+  tmdbId: number;
+  medium: FilmMedium | null;
+}
+
+/**
+ * Normalizza e deduplica i candidati espliciti di `proponi_voti` (`movie:<id>`/`tv:<id>`,
+ * `{ chiave }` oppure `{ tmdbId, medium? }`). `movie:1420` e `tv:1420` restano distinti.
+ */
+function normalizeVoteCandidates(
+  rawCandidates: readonly unknown[],
+):
+  | { ok: true; candidates: NormalizedVoteCandidate[] }
+  | { ok: false; error: ReturnType<typeof textResult> } {
+  const candidates: NormalizedVoteCandidate[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of rawCandidates) {
+    let tmdbId: number | null = null;
+    let medium: FilmMedium | null = null;
+
+    if (typeof raw === "string") {
+      const parsed = parseChiaveSeme(raw);
+      if (!parsed) {
+        return {
+          ok: false,
+          error: textResult({
+            status: "error",
+            code: "richiesta_non_valida",
+            message: `Candidato non valido: "${raw}". Usa chiavi canoniche \`movie:<id>\` o \`tv:<id>\`.`,
+          }),
+        };
+      }
+      tmdbId = parsed.tmdbId;
+      medium = parsed.medium;
+    } else if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const rec = raw as Record<string, unknown>;
+      if ("chiave" in rec) {
+        const parsed = parseChiaveSeme(rec.chiave);
+        if (!parsed) {
+          return {
+            ok: false,
+            error: textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: `Chiave candidato non valida: "${String(rec.chiave)}". Usa \`movie:<id>\` o \`tv:<id>\`.`,
+            }),
+          };
+        }
+        tmdbId = parsed.tmdbId;
+        medium = parsed.medium;
+      } else {
+        const rawId = rec.tmdbId;
+        if (typeof rawId !== "number" || !Number.isSafeInteger(rawId) || rawId <= 0) {
+          return {
+            ok: false,
+            error: textResult({
+              status: "error",
+              code: "richiesta_non_valida",
+              message: `tmdbId candidato non valido: ${String(rawId)}.`,
+            }),
+          };
+        }
+        tmdbId = rawId;
+        if (rec.medium !== undefined && rec.medium !== null) {
+          const parsedMedium = normalizeFilmMedium(rec.medium);
+          if (!parsedMedium) {
+            return {
+              ok: false,
+              error: textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: `Medium candidato non valido: "${String(rec.medium)}". Usa "movie" oppure "series".`,
+              }),
+            };
+          }
+          medium = parsedMedium;
+        }
+      }
+    } else {
+      return {
+        ok: false,
+        error: textResult({
+          status: "error",
+          code: "richiesta_non_valida",
+          message:
+            "Formato candidato non valido: passa `movie:<id>`/`tv:<id>`, `{ chiave }` oppure `{ tmdbId, medium? }`.",
+        }),
+      };
+    }
+
+    const identity = medium ? chiaveSeme(medium, tmdbId) : `#${tmdbId}`;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    candidates.push({ tmdbId, medium });
+  }
+
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      error: textResult({
+        status: "error",
+        code: "richiesta_non_valida",
+        message: "Nessun candidato valido rimasto dopo la deduplica.",
+      }),
+    };
+  }
+
+  return { ok: true, candidates };
+}
+
+function isVoteCandidateSkipped(
+  candidate: { tmdbId: number; medium: FilmMedium | null },
+  skipped: SkippedVoteSeeds,
+): boolean {
+  if (skipped.ids.has(candidate.tmdbId)) return true;
+  if (
+    candidate.medium &&
+    skipped.keys.has(chiaveSeme(candidate.medium, candidate.tmdbId).toLowerCase())
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -7301,16 +7448,137 @@ export function createYacaCommands(
       name: "proponi_voti",
       label: FILM_TOOL_LABELS.proponi_voti!,
       description:
-        "Legge i semi del profilo attivo (`GET /api/agent/v1/seeds`), seleziona fino a 5 titoli visti e non ancora votati (segnale più forte `watched`, i più recenti) che non siano già in un post `film.voti` aperto dello stesso profilo e (di default `ignoraSaltati: true`) che non siano stati saltati in precedenti card `film.voti` risolte, arricchisce poster e anno e crea una card HITL `film.voti` con Amato / Piaciuto / Non mi è piaciuto / Salta. Restituisce `excludedCount` (già in un post aperto) ed `esclusiSaltati` (esclusi perché saltati). Ogni titolo porta il medium (`movie`|`series`) preso dal seme (`medium`/`chiave`): alla conferma il segnale viene scritto con la chiave tipizzata (`tv:1420`) e, se almeno un voto viene registrato, la home viene ricompilata da sola. Solo se il seme non dichiara il medium il tool fa la verifica incrociata sul titolo e rifiuta con `medium_ambiguo` quando non è determinabile. Non scrive alcun segnale né compila finché l'utente non conferma.",
+        "Crea una card HITL `film.voti` (natura `post`, non blocca il turno) con fino a 5 titoli da votare (Amato / Piaciuto / Non mi è piaciuto / Salta). Due modalità: (1) Semi (default, senza `candidati`): legge `/api/agent/v1/seeds`, prende fino a `quanti` titoli visti non ancora votati (i più recenti) escludendo post `film.voti` aperti dello stesso profilo e, salvo `ignoraSaltati: false`, i già saltati; es. `yaca proponi_voti --quanti 5`. (2) Candidati (es. cold start): passa `candidati` (1-5 chiavi tipizzate `movie:<id>`/`tv:<id>`, `{ chiave }` o `{ tmdbId, medium? }`); non legge `/seeds`, ignora `quanti` e `medium` globale, deduplica per chiave canonica (`movie:1420` ≠ `tv:1420`) ed esclude comunque i già saltati salvo `ignoraSaltati: false`; su `medium_ambiguo` rifiuta senza creare card; es. `yaca proponi_voti --json '{\"candidati\":[\"movie:438631\",\"tv:1396\"]}'` oppure `--candidati '[\"movie:438631\",\"tv:1396\"]'`. Non scrive alcun segnale né compila finché l'utente non conferma; alla conferma scrive i segnali con chiave tipizzata e ricompila la home.",
       parameters: ProposeVotesParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof ProposeVotesParamsSchema>) {
         const instanceId = ctx.instanceId;
         if (!instanceId) return missingInstanceResult();
-        const quanti = clampInt(params.quanti, FILM_VOTES_MAX_ITEMS, 1, FILM_VOTES_MAX_ITEMS);
         const profileId = params.profileId?.trim() || undefined;
         const ignoraSaltati = params.ignoraSaltati ?? true;
 
         try {
+          if (params.candidati !== undefined) {
+            const normalized = normalizeVoteCandidates(params.candidati);
+            if (!normalized.ok) return normalized.error;
+
+            // Nel ramo candidati non leggiamo `/seeds`: bastano gli esiti saltati salvati.
+            const skipped = collectSkippedVoteSeeds({
+              profileId,
+              ctx,
+              database: deps.database,
+            });
+            let esclusiSaltati = 0;
+            const items: FilmVoteItem[] = [];
+            const seenResolvedKeys = new Set<string>();
+
+            for (const candidate of normalized.candidates) {
+              if (ignoraSaltati && isVoteCandidateSkipped(candidate, skipped)) {
+                esclusiSaltati += 1;
+                continue;
+              }
+
+              let resolved: Awaited<ReturnType<typeof resolveVoteCardTitle>>;
+              try {
+                resolved = await resolveVoteCardTitle(detail, instanceId, {
+                  tmdbId: candidate.tmdbId,
+                  seedTitle: null,
+                  medium: candidate.medium,
+                });
+              } catch (err) {
+                if (err instanceof MediumAmbiguoError) return mediumAmbiguoResult(err);
+                throw err;
+              }
+
+              // Per un candidato privo di medium iniziale il controllo sui saltati si ripete
+              // dopo la risoluzione (es. `movie:1420` saltato non deve bloccare `tv:1420`).
+              if (
+                ignoraSaltati &&
+                !candidate.medium &&
+                resolved.medium &&
+                skipped.keys.has(
+                  chiaveSeme(resolved.medium, candidate.tmdbId).toLowerCase(),
+                )
+              ) {
+                esclusiSaltati += 1;
+                continue;
+              }
+
+              const resolvedIdentity = resolved.medium
+                ? chiaveSeme(resolved.medium, candidate.tmdbId)
+                : `#${candidate.tmdbId}`;
+              if (seenResolvedKeys.has(resolvedIdentity)) continue;
+              seenResolvedKeys.add(resolvedIdentity);
+
+              items.push({
+                tmdbId: candidate.tmdbId,
+                ...(resolved.medium ? { medium: resolved.medium } : {}),
+                titolo: resolved.titolo,
+                anno: resolved.anno,
+                poster: resolved.poster,
+                choice: "salta",
+              });
+            }
+
+            if (items.length === 0) {
+              if (esclusiSaltati > 0) {
+                return textResult({
+                  status: "ok",
+                  proposed: false,
+                  count: 0,
+                  excludedCount: 0,
+                  esclusiSaltati,
+                  message: `Nessun titolo nuovo da votare: ${esclusiSaltati} ${esclusiSaltati === 1 ? "titolo è già stato saltato" : "titoli sono già stati saltati"}.`,
+                });
+              }
+              return textResult({
+                status: "error",
+                code: "richiesta_non_valida",
+                message: "Nessun candidato valido rimasto dopo la deduplica.",
+              });
+            }
+
+            const hitlPayload: FilmVotesPayload = {
+              title:
+                items.length === 1
+                  ? "Vota 1 titolo visto"
+                  : `Vota ${items.length} titoli visti`,
+              ...(profileId ? { profileId } : {}),
+              items,
+            };
+
+            const { action, deduplicated } = proposeFilmAction(
+              FILM_VOTES_ACTION_TYPE,
+              hitlPayload,
+              filmVotesDedupeKey(hitlPayload),
+            );
+
+            const noteParts: string[] = [];
+            if (esclusiSaltati > 0) noteParts.push(`${esclusiSaltati} già saltati`);
+            const noteSuffix = noteParts.length > 0 ? ` (${noteParts.join(", ")})` : "";
+            const quantiIgnorato = params.quanti !== undefined;
+            const nota = quantiIgnorato
+              ? "Nota: `quanti` viene ignorato quando sono presenti `candidati`."
+              : undefined;
+
+            return textResult({
+              status: "pending_user_confirmation",
+              createdActionId: action.id,
+              deduplicated,
+              count: items.length,
+              excludedCount: 0,
+              esclusiSaltati,
+              ...(nota ? { nota } : {}),
+              items: items.map(({ tmdbId, titolo, anno, medium }) => ({
+                tmdbId,
+                titolo,
+                anno,
+                ...(medium ? { chiave: chiaveSeme(medium, tmdbId), medium } : {}),
+              })),
+              summary: `Card dei voti inviata con ${items.length} ${items.length === 1 ? "titolo da votare" : "titoli da votare"}${noteSuffix}. Nessun segnale è stato scritto finché l'utente non conferma.${nota ? ` ${nota}` : ""}`,
+            });
+          }
+
+          const quanti = clampInt(params.quanti, FILM_VOTES_MAX_ITEMS, 1, FILM_VOTES_MAX_ITEMS);
           const qs = buildQuery({ profileId });
           const payload = asRecord(
             await yaca.requestForInstance(instanceId, `/api/agent/v1/seeds${qs}`, {

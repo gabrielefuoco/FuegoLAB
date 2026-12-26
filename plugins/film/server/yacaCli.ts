@@ -57,6 +57,7 @@ export interface YacaToolInput {
 interface CommandMeta {
   group: string;
   summary: string;
+  example?: string;
 }
 
 const COMMAND_GROUPS_ORDER = [
@@ -108,7 +109,12 @@ const COMMAND_META: Record<string, CommandMeta> = {
 
   // Voti
   visti_non_votati: { group: "Voti", summary: "Elenca i titoli visti non ancora votati del profilo." },
-  proponi_voti: { group: "Voti", summary: "Apre la card HITL film.voti con titoli visti da votare." },
+  proponi_voti: {
+    group: "Voti",
+    summary: "Apre la card HITL film.voti su semi visti o candidati espliciti.",
+    example:
+      `yaca proponi_voti --quanti 5 | yaca proponi_voti --candidati '["movie:438631","tv:1396"]'`,
+  },
 
   // Cataloghi
   cataloghi: { group: "Cataloghi", summary: "Elenca i cataloghi del profilo raggruppati come Esplora." },
@@ -596,11 +602,13 @@ function buildCommandHelp(cmd: CustomToolDefinition) {
   const hasStructured = parametri.some(
     (p) => p.tipo.includes("object") || p.tipo.includes("array"),
   );
-  const esempio = exampleFlags.length
-    ? `yaca ${cmd.name} ${exampleFlags.join(" ")}`
-    : hasStructured
-      ? `yaca ${cmd.name} --json '{...}' (oppure usa il campo params)`
-      : `yaca ${cmd.name}`;
+  const esempio =
+    COMMAND_META[cmd.name]?.example ??
+    (exampleFlags.length
+      ? `yaca ${cmd.name} ${exampleFlags.join(" ")}`
+      : hasStructured
+        ? `yaca ${cmd.name} --json '{...}' (oppure usa il campo params)`
+        : `yaca ${cmd.name}`);
 
   return {
     status: "ok",
