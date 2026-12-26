@@ -17,6 +17,8 @@ export interface SerializedWriteQueue {
   ) => Promise<T>;
   /** Invalida le scritture in coda e azzera il contatore locale (es. cambio profilo). */
   reset: () => void;
+  /** Riattiva la coda dopo un unmount/remount simulato (es. React StrictMode). */
+  revive: () => void;
   /** Rende la coda inattiva allo smontaggio del componente. */
   dispose: () => void;
   /** Numero corrente di scritture accodate o in esecuzione. */
@@ -86,6 +88,10 @@ export function createSerializedWriteQueue(): SerializedWriteQueue {
       inFlight = 0;
     },
 
+    revive() {
+      disposed = false;
+    },
+
     dispose() {
       disposed = true;
       epoch += 1;
@@ -109,6 +115,7 @@ export function useSerializedWriteQueue(): SerializedWriteQueue {
 
   useEffect(() => {
     const queue = queueRef.current;
+    queue?.revive();
     return () => {
       queue?.dispose();
     };

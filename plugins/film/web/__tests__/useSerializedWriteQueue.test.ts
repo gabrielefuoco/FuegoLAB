@@ -139,4 +139,27 @@ describe("createSerializedWriteQueue", () => {
     expect(executed).toBe(false);
     expect(queue.getInFlight()).toBe(0);
   });
+
+  it("revive() riabilita la coda dopo dispose() (remount React StrictMode)", async () => {
+    const queue = createSerializedWriteQueue();
+    let executedBefore = false;
+    let executedAfter = false;
+
+    queue.dispose();
+    const skipped = await queue.enqueue(async () => {
+      executedBefore = true;
+      return "ok";
+    }, "disposed");
+    expect(skipped).toBe("disposed");
+    expect(executedBefore).toBe(false);
+
+    queue.revive();
+    const ran = await queue.enqueue(async () => {
+      executedAfter = true;
+      return "revived";
+    }, "disposed");
+    expect(ran).toBe("revived");
+    expect(executedAfter).toBe(true);
+    expect(queue.getInFlight()).toBe(0);
+  });
 });
