@@ -178,14 +178,17 @@ describe("ticket 07 (v8) — stato leggero e libreriaSospette compatto", () => {
     });
   });
 
-  test("descrizione tool stato e prompt documentano perMotivo, errori? e max 3 esempi", () => {
+  test("descrizione tool stato e skill curatela documentano perMotivo, errori? e max 3 esempi", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
     const h = createHarness({});
     const statoTool = h.byName.get("stato");
     expect(statoTool?.description).toContain("perMotivo");
     expect(statoTool?.description).toContain("errori?");
     expect(statoTool?.description).toContain("3 esempi");
-    expect(YACA_SYSTEM_PROMPT).toContain("perMotivo");
-    expect(YACA_SYSTEM_PROMPT).toContain("errori?");
-    expect(YACA_SYSTEM_PROMPT).toContain("max 3");
+    expect(curatela).toContain("perMotivo");
+    expect(curatela).toContain("errori?");
+    expect(curatela).toContain("max 3");
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 });

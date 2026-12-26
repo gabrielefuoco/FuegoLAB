@@ -148,9 +148,12 @@ function createHarness(options: {
 }
 
 describe("plugin film — vincoli dentro le righe e righe con dettagli (ticket v5/02)", () => {
-  test("prompt menziona violazioniVincolo e righe con dettagliSemi", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("violazioniVincolo");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/righe.*dettagliSemi/);
+  test("skill curatela menziona violazioniVincolo e righe con dettagliSemi", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("violazioniVincolo");
+    expect(curatela).toMatch(/righe.*dettagliSemi/);
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 
   test("analizza_home segnala violazioniVincolo su righe accese e su spente solo con includiSpente", async () => {

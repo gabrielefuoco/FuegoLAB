@@ -142,12 +142,15 @@ function createHarness(options: {
 }
 
 describe("plugin film — analizza_home v2 (ticket v4/05)", () => {
-  test("prompt istruisce l'audit con dettagliSemi e vincoli letti da gusti.md", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("dettagliSemi");
-    expect(YACA_SYSTEM_PROMPT).toContain("vincoli");
-    expect(YACA_SYSTEM_PROMPT).toContain("escludiSemi");
-    expect(YACA_SYSTEM_PROMPT).toContain("esclusiDaVincolo");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/gusti\.md/);
+  test("skill curatela istruisce l'audit con dettagliSemi e vincoli letti da gusti.md", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("dettagliSemi");
+    expect(curatela).toContain("vincoli");
+    expect(curatela).toContain("escludiSemi");
+    expect(curatela).toContain("esclusiDaVincolo");
+    expect(curatela).toMatch(/gusti\.md/);
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 
   test("vincoli ['no anime'] ed escludiSemi spostano i semi esclusi in esclusiDaVincolo", async () => {

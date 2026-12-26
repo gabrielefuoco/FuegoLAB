@@ -414,11 +414,14 @@ describe("YACA v8 §4.18 — valuta_cataloghi nativo + fallback", () => {
     expect(isWriteInvalidatingRequest("POST", "/api/profilo/cataloghi/valuta")).toBe(false);
   });
 
-  test("prompt documenta diagnostica manifest, storico e conteggio fissi", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("storico_cataloghi");
-    expect(YACA_SYSTEM_PROMPT).toContain("manifest_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("aggiorna_manifest_stremio");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non vedo i cataloghi/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/fissi/i);
+  test("skill cataloghi documenta diagnostica manifest, storico e conteggio fissi", async () => {
+    const { cataloghiSkillFiles } = await import("../skills");
+    const cataloghi = cataloghiSkillFiles()["SKILL.md"]!;
+    expect(cataloghi).toContain("storico_cataloghi");
+    expect(cataloghi).toContain("manifest_stremio");
+    expect(cataloghi).toContain("aggiorna_manifest_stremio");
+    expect(cataloghi).toMatch(/non vedo i cataloghi/i);
+    expect(cataloghi).toMatch(/fissi/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("cataloghi");
   });
 });

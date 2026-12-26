@@ -338,30 +338,28 @@ describe("stato: documenti e voti", () => {
   });
 });
 
-describe("YACA_SYSTEM_PROMPT: progressive disclosure documenti e voti", () => {
-  test("indica di controllare stato.documenti e leggere i file pertinenti prima dei tool di lettura", () => {
-    const idxDisclosure = YACA_SYSTEM_PROMPT.indexOf(
-      "Controlla `stato.documenti`",
-    );
-    const idxToolLettura = YACA_SYSTEM_PROMPT.indexOf("Tool di lettura:");
+describe("YACA_SYSTEM_PROMPT e skill: progressive disclosure documenti e voti", () => {
+  test("prompt minimale indica stato.documenti e la skill documenti-routine conserva le convenzioni", async () => {
+    const { documentiRoutineSkillFiles } = await import("../skills");
+    const docsSkill = documentiRoutineSkillFiles()["SKILL.md"]!;
 
-    expect(idxDisclosure).toBeGreaterThan(-1);
-    expect(idxToolLettura).toBeGreaterThan(-1);
-    expect(idxDisclosure).toBeLessThan(idxToolLettura);
-
-    expect(YACA_SYSTEM_PROMPT).toContain("## Vincoli");
-    expect(YACA_SYSTEM_PROMPT).toContain("persone/<slug>/gusti.md");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non obbligatori/i);
-    expect(YACA_SYSTEM_PROMPT).toContain("Progressive disclosure");
+    expect(YACA_SYSTEM_PROMPT).toContain("Controlla `stato.documenti`");
+    expect(YACA_SYSTEM_PROMPT).toContain("persone/<slug>/");
     expect(YACA_SYSTEM_PROMPT).toContain("append_file");
     expect(YACA_SYSTEM_PROMPT).not.toContain("Lettura obbligatoria dei documenti del profilo");
     expect(YACA_SYSTEM_PROMPT).not.toContain("se `gusti.md` manca crealo");
+
+    expect(docsSkill).toContain("## Vincoli");
+    expect(docsSkill).toContain("non obbligatori");
+    expect(docsSkill).toContain("Progressive disclosure");
+    expect(docsSkill).toContain("append_file");
   });
 
-  test("indica il path relativo della skill artefatti e la proposta voti dopo audit/cura", () => {
+  test("indica il path relativo della skill artefatti e la proposta voti dopo audit/cura", async () => {
+    const { profiliVotiSkillFiles } = await import("../skills");
     expect(YACA_SYSTEM_PROMPT).toContain("skills/artefatti/SKILL.md");
     expect(YACA_SYSTEM_PROMPT).toContain("save_artifact");
-    expect(YACA_SYSTEM_PROMPT).toContain("voti.vistiSenzaVoto");
     expect(YACA_SYSTEM_PROMPT).toContain("proponi_voti");
+    expect(profiliVotiSkillFiles()["SKILL.md"]).toContain("voti.vistiSenzaVoto");
   });
 });

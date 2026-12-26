@@ -541,10 +541,14 @@ describe("ticket 09 (v5) — righe con titoliDettagli, analizza_home e card anim
     expect(clientRes.cards[1]?.anime).toBe(false);
   });
 
-  test("prompt aggiornato con libreriaSospette, override/rimozione libreria e titoliDettagli", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("libreriaSospette");
-    expect(YACA_SYSTEM_PROMPT).toContain("override_item_libreria");
-    expect(YACA_SYSTEM_PROMPT).toContain("rimuovi_item_libreria");
-    expect(YACA_SYSTEM_PROMPT).toContain("titoliDettagli");
+  test("skill aggiornate con libreriaSospette, override/rimozione libreria e titoliDettagli", async () => {
+    const { curatelaSkillFiles, libreriaStremioSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    const lib = libreriaStremioSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("libreriaSospette");
+    expect(lib).toContain("override_item_libreria");
+    expect(lib).toContain("rimuovi_item_libreria");
+    expect(curatela).toContain("titoliDettagli");
+    expect(YACA_SYSTEM_PROMPT).toContain("libreria-stremio");
   });
 });

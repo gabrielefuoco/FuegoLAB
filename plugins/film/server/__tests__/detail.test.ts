@@ -153,12 +153,13 @@ describe("plugin film — capabilities widget e prompt (ticket 05)", () => {
     expect(validateCapabilities(filmCapabilities, '"film"', "film")).toEqual([]);
   });
 
-  test("prompt cita scheda, riga, dettaglio_titolo e vieta di inventare campi/trailer", () => {
+  test("prompt cita scheda e riga e vieta di inventare campi/trailer; skill cita dettaglio_titolo", async () => {
+    const { profiliVotiSkillFiles } = await import("../skills");
     expect(YACA_SYSTEM_PROMPT).toContain('Query("scheda"');
     expect(YACA_SYSTEM_PROMPT).toContain('Query("riga"');
-    expect(YACA_SYSTEM_PROMPT).toContain("dettaglio_titolo");
     expect(YACA_SYSTEM_PROMPT).toMatch(/nessun bottone trailer/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/senza inventare campi/i);
+    expect(YACA_SYSTEM_PROMPT).toMatch(/Non inventare campi/i);
+    expect(profiliVotiSkillFiles()["SKILL.md"]).toContain("dettaglio_titolo");
   });
 });
 

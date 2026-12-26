@@ -736,11 +736,14 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     ).toBeNull();
   });
 
-  test("prompt indica modifica_cura per i ritocchi, scrivi_cura per riscritture e riga.semiMotore disponibile", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("modifica_cura");
-    expect(YACA_SYSTEM_PROMPT).toContain("riga.semiMotore");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/scrivi_cura.*riscritture complete/is);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/YACA non permette `riga\.semi` su righe del motore/);
+  test("skill curatela indica modifica_cura per i ritocchi, scrivi_cura per riscritture e riga.semiMotore disponibile", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("modifica_cura");
+    expect(curatela).toContain("riga.semiMotore");
+    expect(curatela).toMatch(/scrivi_cura/i);
+    expect(curatela).toMatch(/Riscrittura completa/i);
+    expect(curatela).not.toMatch(/YACA non permette `riga\.semi` su righe del motore/);
   });
 
   test("modifica_cura omette array vuoti aggiungi/togli ereditati da GET /cure per riga.semiMotore", async () => {
@@ -872,14 +875,16 @@ describe("film-v4/03 — modifica_cura (delta, conflitti, limite, semiMotore)", 
     // Nel modo compatto non include i titoli completi.
     expect(compChanged.every((row) => !("titoli" in row))).toBe(true);
 
-    // Descrizione tool e prompt distinguono le due liste.
+    // Descrizione tool e skill curatela distinguono le due liste.
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
     const toolDesc = h.byName.get("modifica_cura")!.description;
     expect(toolDesc).toContain("righeModificateDalDelta");
     expect(toolDesc).toContain("righeCambiateCompilazione");
     expect(toolDesc).toMatch(/riporta all'utente solo le righeModificateDalDelta/i);
-    expect(YACA_SYSTEM_PROMPT).toContain("righeModificateDalDelta");
-    expect(YACA_SYSTEM_PROMPT).toContain("righeCambiateCompilazione");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/Riporta all'utente solo le `righeModificateDalDelta`/i);
+    expect(curatela).toContain("righeModificateDalDelta");
+    expect(curatela).toContain("righeCambiateCompilazione");
+    expect(curatela).toMatch(/Riporta all'utente solo le `righeModificateDalDelta`/i);
   });
 
   test("film-v5/05 — solo ordine produce modifiche: ['ordine'] coerente", async () => {

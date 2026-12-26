@@ -375,15 +375,17 @@ describe("cerca affidabile — normalizzazione, timeout, retry, concorrenza e me
     ]);
   });
 
-  test("descrizione del tool e prompt documentano medium esplicito, formato normalizzato e conferma con dettaglio_titolo", () => {
+  test("descrizione del tool e skill documentano medium esplicito, formato normalizzato e dettaglio_titolo", async () => {
+    const { curatelaSkillFiles, profiliVotiSkillFiles } = await import("../skills");
     const h = createHarness({ handler: () => jsonResponse({ results: [] }) });
     const desc = h.byName.get("cerca")!.description;
     expect(desc).toContain("medium");
     expect(desc).toContain("dettaglio_titolo");
     expect(desc).toContain("tentativi");
     expect(desc).toContain("chiave");
-    expect(YACA_SYSTEM_PROMPT).toContain("dettaglio_titolo");
-    expect(YACA_SYSTEM_PROMPT).toContain("`cerca`");
+    expect(profiliVotiSkillFiles()["SKILL.md"]).toContain("dettaglio_titolo");
+    expect(curatelaSkillFiles()["SKILL.md"]).toContain("`yaca cerca");
+    expect(YACA_SYSTEM_PROMPT).toMatch(/medium.*esplicito/i);
   });
 
   test("con medium e limit piccolo chiede un buffer ampio a YACA prima del filtro locale", async () => {

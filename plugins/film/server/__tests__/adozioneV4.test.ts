@@ -3,6 +3,7 @@ import Value from "typebox/value";
 import { CURA_MAX_OPS } from "../../shared/cureEditing";
 import { createFilmDetailService } from "../detail";
 import { YACA_SYSTEM_PROMPT } from "../prompt";
+import { curatelaSkillFiles } from "../skills";
 import type { ToolContext } from "@core/registry/types";
 import { createYacaClient } from "../yacaClient";
 import { createToolsViaYaca as createTools } from "./yacaToolHarness";
@@ -84,9 +85,11 @@ function createHarness(
 describe("plugin film — adozione contratto YACA v4 (ticket 09)", () => {
   test("limite 60 operazioni: schema, lettura GET /cure e prompt allineati (31 ok, 61 rifiutato)", async () => {
     expect(CURA_MAX_OPS).toBe(60);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/60 operazioni/i);
-    expect(YACA_SYSTEM_PROMPT).toContain("/api/agent/v1/semi/dettagli");
-    expect(YACA_SYSTEM_PROMPT).toContain("righeMotoreNonRispettate");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toMatch(/60 operazioni/i);
+    expect(curatela).toContain("/api/agent/v1/semi/dettagli");
+    expect(curatela).toContain("righeMotoreNonRispettate");
+    expect(YACA_SYSTEM_PROMPT).toContain("skills/<nome>/SKILL.md");
 
     const ops35 = Array.from({ length: 35 }, (_, i) => ({
       op: "riga.aggiungi",

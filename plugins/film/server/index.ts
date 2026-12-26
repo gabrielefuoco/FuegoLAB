@@ -28,6 +28,7 @@ import {
 import { createFilmHitlHandlers } from "./hitlHandlers";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { mountFilmRoutes } from "./routes";
+import { createYacaSkillSeeds } from "./skills";
 import {
   FILM_TOOL_LABELS,
   YACA_COMMANDS,
@@ -122,6 +123,9 @@ export function createFilmBackendApp(
     // I documenti di memoria per profilo (`gusti.md`, `scelte.md`, `contesti/*.md`) vivono
     // in `persone/<profilo>/` come artefatti; `inbox/` e `skills/` restano in sola lettura.
     policy: { writableDirs: ["notes", "scripts", "out", "persone"] },
+    // Le 5 skill read-only (`curatela`, `cataloghi`, `libreria-stremio`, `profili-voti`,
+    // `documenti-routine`) vengono seminate dal Core in `<workspace>/skills/<nome>/`.
+    skillSeeds: createYacaSkillSeeds(),
     toolLabels: { [YACA_TOOL_NAME]: YACA_TOOL_LABEL },
     createTools: (ctx) => createTools(ctx, { yaca, detail }),
   };
