@@ -1926,6 +1926,77 @@ export interface ProfileDocumentsSummary {
   troncato: boolean;
 }
 
+/**
+ * Riassunto deterministico del cold start esposto in `stato.coldStart` (v11/01).
+ * `documentiMancanti` è true se almeno uno tra `gusti.md` e `scelte.md` manca o è vuoto.
+ */
+export interface ColdStartSummary {
+  profiloVuoto: boolean;
+  semi: number;
+  votiEspliciti: number;
+  righe: number;
+  haGusti: boolean;
+  haScelte: boolean;
+  documentiMancanti: boolean;
+}
+
+function nonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return 0;
+  return Math.max(0, Math.trunc(value));
+}
+
+/**
+ * Verifica in modo tollerante (nessun symlink, nessun lancio) che un file di profilo
+ * esista localmente e contenga testo non vuoto dopo `trim()`.
+ */
+function isNonEmptyProfileFile(filePath: string): boolean {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (!stat.isFile()) return false;
+    return fs.readFileSync(filePath, "utf8").trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Calcola `stato.coldStart` senza chiamate extra a YACA: usa `statePayload.semi`,
+ * `statePayload.righe` (normalizzato sia da array sia da conteggio) e i file locali
+ * `persone/<slug>/gusti.md` e `persone/<slug>/scelte.md` (immune al troncamento di `documenti`).
+ */
+function resolveColdStartSummary(
+  statePayload: Record<string, unknown>,
+  workspaceDir: string | undefined,
+  slug: string | undefined,
+): ColdStartSummary {
+  const semiRec = asRecord(statePayload.semi);
+  const semi = nonNegativeInt(semiRec.totale);
+  // Conta solo voti espliciti (loved + liked + negative se esposto); mai watched o libreria.
+  const votiEspliciti =
+    nonNegativeInt(semiRec.loved) +
+    nonNegativeInt(semiRec.liked) +
+    nonNegativeInt(semiRec.negative);
+  const righe = Array.isArray(statePayload.righe)
+    ? statePayload.righe.length
+    : nonNegativeInt(statePayload.righe);
+  const hasDir = Boolean(workspaceDir && slug);
+  const haGusti = hasDir
+    ? isNonEmptyProfileFile(path.join(workspaceDir!, "persone", slug!, "gusti.md"))
+    : false;
+  const haScelte = hasDir
+    ? isNonEmptyProfileFile(path.join(workspaceDir!, "persone", slug!, "scelte.md"))
+    : false;
+  return {
+    profiloVuoto: semi === 0,
+    semi,
+    votiEspliciti,
+    righe,
+    haGusti,
+    haScelte,
+    documentiMancanti: !haGusti || !haScelte,
+  };
+}
+
 function classifyProfileDocumentKind(relInsideProfile: string): string | undefined {
   const lower = relInsideProfile.toLowerCase();
   if (lower === "gusti.md") return "gusti";
@@ -4678,7 +4749,7 @@ export function createYacaCommands(
       name: "stato",
       label: FILM_TOOL_LABELS.stato!,
       description:
-        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, errori?, perMotivo, esempi }` con al massimo 3 esempi compatti e conteggio per motivo, senza duplicare `risoluzioniSospette`; per il dettaglio completo usa `libreria` o `libreria_stremio`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto) e `voti` (`vistiSenzaVoto`, `saltati` ed `esempi`, esclusi i titoli già in un post voti aperto, saltati o ignorati).",
+        "Legge lo stato compatto del profilo attivo (o di `profileId`): profilo (id, nome, tipo, attivo), conteggi dei semi, `ignorati` (lista di `{ chiave, titolo, motivo, il }`, max 20 con `ignoratiTotale`), `libreriaSospette` (`{ totale, errori?, perMotivo, esempi }` con al massimo 3 esempi compatti e conteggio per motivo, senza duplicare `risoluzioniSospette`; per il dettaglio completo usa `libreria` o `libreria_stremio`), elenco sintetico delle righe con conteggio semi e stato, versione della cura, esito dell'ultima compilazione, `segnaliDopo`, versioni del grafo, `documenti` (`{ slug, file: [{ path, kind? }], totale, troncato }`: elenco ricorsivo dei file sotto `persone/<slug>/`, max 20, solo path/esistenza e mai contenuto), `coldStart` (`{ profiloVuoto, semi, votiEspliciti, righe, haGusti, haScelte, documentiMancanti }`: rilevamento deterministico senza chiamate extra; `votiEspliciti` conta solo loved/liked/negative, `documentiMancanti` è true se almeno uno tra `gusti.md` e `scelte.md` manca o è vuoto) e `voti` (`vistiSenzaVoto`, `saltati` ed `esempi`, esclusi i titoli già in un post voti aperto, saltati o ignorati).",
       parameters: StateParamsSchema,
       async execute(_toolCallId: string, params: Static<typeof StateParamsSchema>) {
         return runCall(async (instanceId) => {
@@ -4698,12 +4769,18 @@ export function createYacaCommands(
           ]);
           const statePayload = asRecord(stateRaw);
           const profileName = asString(asRecord(statePayload.profilo).nome);
-          const documenti = profileName
-            ? resolveProfileDocuments(
-                deps.workspaceDir ?? workspaceDirFor(instanceId),
-                profileName,
-              )
+          const resolvedWorkspaceDir = profileName
+            ? (deps.workspaceDir ?? workspaceDirFor(instanceId))
             : undefined;
+          const documenti =
+            profileName && resolvedWorkspaceDir
+              ? resolveProfileDocuments(resolvedWorkspaceDir, profileName)
+              : undefined;
+          const coldStart = resolveColdStartSummary(
+            statePayload,
+            resolvedWorkspaceDir,
+            documenti?.slug,
+          );
 
           // Conteggio dei titoli visti senza voto con la stessa logica di `proponi_voti`.
           let voti: { vistiSenzaVoto: number; saltati: number; esempi: string[] } | undefined;
@@ -4752,6 +4829,7 @@ export function createYacaCommands(
             ignoratiTotale: allIgnorati.length,
             ...(allIgnorati.length > MAX_IGNORATI ? { ignoratiTroncato: true } : {}),
             libreriaSospette,
+            coldStart,
             ...(documenti ? { documenti } : {}),
             ...(voti ? { voti } : {}),
           };

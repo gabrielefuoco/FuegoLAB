@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Le 5 skill seminate dal plugin `film` (v10/02).
+ * Le 6 skill seminate dal plugin `film` (v10/02 + v11/01).
  *
  * Scelta progettuale:
  * - Il system prompt (`YACA_SYSTEM_PROMPT`) resta un nucleo minimale con identità,
@@ -18,6 +18,7 @@ export const CATALOGHI_SKILL_DIRNAME = "cataloghi";
 export const LIBRERIA_STREMIO_SKILL_DIRNAME = "libreria-stremio";
 export const PROFILI_VOTI_SKILL_DIRNAME = "profili-voti";
 export const DOCUMENTI_ROUTINE_SKILL_DIRNAME = "documenti-routine";
+export const COLD_START_SKILL_DIRNAME = "cold-start";
 
 export const YACA_SKILL_DIRNAMES = [
   CURATELA_SKILL_DIRNAME,
@@ -25,6 +26,7 @@ export const YACA_SKILL_DIRNAMES = [
   LIBRERIA_STREMIO_SKILL_DIRNAME,
   PROFILI_VOTI_SKILL_DIRNAME,
   DOCUMENTI_ROUTINE_SKILL_DIRNAME,
+  COLD_START_SKILL_DIRNAME,
 ] as const;
 
 export const YACA_SKILL_FILE_PATHS: Record<(typeof YACA_SKILL_DIRNAMES)[number], readonly string[]> = {
@@ -33,6 +35,7 @@ export const YACA_SKILL_FILE_PATHS: Record<(typeof YACA_SKILL_DIRNAMES)[number],
   [LIBRERIA_STREMIO_SKILL_DIRNAME]: ["SKILL.md"],
   [PROFILI_VOTI_SKILL_DIRNAME]: ["SKILL.md", "references/scala-segnali.md"],
   [DOCUMENTI_ROUTINE_SKILL_DIRNAME]: ["SKILL.md"],
+  [COLD_START_SKILL_DIRNAME]: ["SKILL.md"],
 };
 
 const SKILLS_ROOT = import.meta.dir;
@@ -85,6 +88,13 @@ export function documentiRoutineSkillFiles(): Record<string, string> {
   );
 }
 
+export function coldStartSkillFiles(): Record<string, string> {
+  return readSkillFiles(
+    COLD_START_SKILL_DIRNAME,
+    YACA_SKILL_FILE_PATHS[COLD_START_SKILL_DIRNAME],
+  );
+}
+
 export function createYacaSkillSeeds(): Record<string, Record<string, string>> {
   return {
     [CURATELA_SKILL_DIRNAME]: curatelaSkillFiles(),
@@ -92,5 +102,6 @@ export function createYacaSkillSeeds(): Record<string, Record<string, string>> {
     [LIBRERIA_STREMIO_SKILL_DIRNAME]: libreriaStremioSkillFiles(),
     [PROFILI_VOTI_SKILL_DIRNAME]: profiliVotiSkillFiles(),
     [DOCUMENTI_ROUTINE_SKILL_DIRNAME]: documentiRoutineSkillFiles(),
+    [COLD_START_SKILL_DIRNAME]: coldStartSkillFiles(),
   };
 }

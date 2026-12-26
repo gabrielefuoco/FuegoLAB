@@ -17,14 +17,14 @@ import { createYacaClient } from "../yacaClient";
 import type { ToolContext } from "@core/registry/types";
 
 /**
- * Test dedicati al ticket film-v10/02:
- * - le 5 skill seminate via `skillSeeds` hanno frontmatter valido, file completi e path unici;
+ * Test dedicati alle skill seminate (film-v10/02 + film-v11/01):
+ * - le 6 skill seminate via `skillSeeds` hanno frontmatter valido, file completi e path unici;
  * - `seedSkillFiles` è idempotente;
- * - `loadAgentSkills` carica le 5 skill con divulgazione progressiva (solo nome + descrizione nel prompt);
+ * - `loadAgentSkills` carica le 6 skill con divulgazione progressiva (solo nome + descrizione nel prompt);
  * - il tool `read` del Core risolve `skills/<nome>/SKILL.md`;
  * - tutti i 58 comandi di `YACA_COMMANDS` compaiono in `yaca help` e in almeno una skill o reference;
- * - `YACA_SYSTEM_PROMPT` è minimale (< 4000 caratteri), conserva gli invarianti chiave e non contiene
- *   le vecchie sezioni operative spostate nelle skill.
+ * - `YACA_SYSTEM_PROMPT` è minimale (< 4000 caratteri), conserva gli invarianti chiave, include
+ *   il trigger `cold-start` e non contiene le vecchie sezioni operative spostate nelle skill.
  */
 
 const tempDirs: string[] = [];
@@ -70,8 +70,8 @@ function makeFakeCtx(): ToolContext {
   };
 }
 
-describe("film v10/02 — skill seminate dell'agente YACA", () => {
-  test("createFilmBackendApp registra skillSeeds con le 5 chiavi e prompt corto", () => {
+describe("film v10/02 + v11/01 — skill seminate dell'agente YACA", () => {
+  test("createFilmBackendApp registra skillSeeds con le 6 chiavi e prompt corto", () => {
     const app = createFilmBackendApp({ db: undefined as never });
     const yacaAgent = app.agents.yaca as {
       systemPrompt: string;
@@ -103,7 +103,7 @@ describe("film v10/02 — skill seminate dell'agente YACA", () => {
     const seeds = createYacaSkillSeeds();
     const seenNames = new Set<string>();
 
-    expect(new Set(YACA_SKILL_DIRNAMES).size).toBe(5);
+    expect(new Set(YACA_SKILL_DIRNAMES).size).toBe(6);
     for (const dirName of YACA_SKILL_DIRNAMES) {
       const skillMd = seeds[dirName]?.["SKILL.md"];
       expect(skillMd, `${dirName}/SKILL.md mancante`).toBeDefined();
@@ -116,7 +116,7 @@ describe("film v10/02 — skill seminate dell'agente YACA", () => {
     }
   });
 
-  test("seedSkillFiles è idempotente, loadAgentSkills scopre le 5 skill e read risolve skills/<nome>/SKILL.md", async () => {
+  test("seedSkillFiles è idempotente, loadAgentSkills scopre le 6 skill e read risolve skills/<nome>/SKILL.md", async () => {
     const dataDir = makeTempDir("pos-film-skills-data-");
     const workspaceDir = ensureWorkspace("inst-film-skills", dataDir);
     const seeds = createYacaSkillSeeds();
@@ -137,7 +137,7 @@ describe("film v10/02 — skill seminate dell'agente YACA", () => {
       expect(second.unchanged).toBe(Object.keys(files).length);
     }
 
-    // Loader del Core: scopre tutte e 5 le skill senza warning e con divulgazione progressiva.
+    // Loader del Core: scopre tutte e 6 le skill senza warning e con divulgazione progressiva.
     const loaded = loadAgentSkills({
       workspaceDir,
       sandboxDir: path.join(dataDir, "sandbox"),
@@ -218,8 +218,8 @@ describe("film v10/02 — skill seminate dell'agente YACA", () => {
   });
 });
 
-describe("film v10/02 — prompt minimale YACA_SYSTEM_PROMPT", () => {
-  test("resta sotto i 4000 caratteri (target <= ~3500) e mantiene gli invarianti chiave", () => {
+describe("film v10/02 + v11/01 — prompt minimale YACA_SYSTEM_PROMPT", () => {
+  test("resta sotto i 4000 caratteri, include il trigger cold-start e mantiene gli invarianti chiave", () => {
     expect(YACA_SYSTEM_PROMPT.length).toBeLessThan(4000);
     expect(YACA_SYSTEM_PROMPT.length).toBeLessThanOrEqual(3600);
 
@@ -254,6 +254,10 @@ describe("film v10/02 — prompt minimale YACA_SYSTEM_PROMPT", () => {
     expect(YACA_SYSTEM_PROMPT).toContain("skills/artefatti/SKILL.md");
     expect(YACA_SYSTEM_PROMPT).toContain("save_artifact");
     expect(YACA_SYSTEM_PROMPT).toContain("read skills/<nome>/SKILL.md");
+    expect(YACA_SYSTEM_PROMPT).toContain("stato.coldStart");
+    expect(YACA_SYSTEM_PROMPT).toContain("profiloVuoto");
+    expect(YACA_SYSTEM_PROMPT).toContain("documentiMancanti");
+    expect(YACA_SYSTEM_PROMPT).toContain("skills/cold-start/SKILL.md");
     expect(YACA_SYSTEM_PROMPT).toContain("yaca help");
     for (const dirName of YACA_SKILL_DIRNAMES) {
       expect(YACA_SYSTEM_PROMPT).toContain(dirName);
