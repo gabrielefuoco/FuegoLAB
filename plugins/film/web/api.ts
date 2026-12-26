@@ -151,6 +151,8 @@ export interface FilmHydratedRowDto {
   semi: number[];
   /** Chiavi canoniche `movie:<id>` | `tv:<id>` allineate a `semi` (contratto medium-esplicito). */
   semiChiavi?: string[];
+  /** Flag esposto da YACA v8: `true` se la riga è nascosta con `riga.nascondi`. */
+  nascosta?: boolean;
   card: FilmPreviewCardDto[];
   cardSorgente: "anteprima" | "titoli" | "vuota";
   cardNota?: string;
@@ -261,6 +263,7 @@ export type FilmExploreFonte = "grafo" | "watchlist" | "creazione" | "preset";
 export interface FilmExploreEntryDto {
   id: string;
   nome: string;
+  descrizione?: string;
   tipo: FilmExploreTipo;
   media: "movie" | "series" | null;
   stremioType: "movie" | "series" | "anime";
@@ -273,11 +276,28 @@ export interface FilmExploreEntryDto {
   semiMembri?: unknown[];
 }
 
+export interface FilmExploreFixedCatalogDto {
+  id: string;
+  type: "movie" | "series";
+  nome: string;
+}
+
+export interface FilmExploreOrphanCatalogDto {
+  id: string;
+  motivo: string;
+}
+
 export interface FilmExploreDto {
   profiloId: string;
   tipo: YacaProfileTipo;
   gruppi: Partial<Record<FilmExploreGroupKey, FilmExploreEntryDto[]>>;
   configVersion: string | null;
+  /** Elenco autorevole degli id attivi servibili nell'ordine del manifest (YACA v8). */
+  attivi?: string[];
+  /** Cataloghi sempre presenti nel manifest (es. Ricerca), esclusi da Home ed Esplora. */
+  fissi?: FilmExploreFixedCatalogDto[];
+  orfani?: FilmExploreOrphanCatalogDto[];
+  cataloghi?: Array<{ id: string; ordine: number }>;
 }
 
 export interface FilmExploreToggleResponseDto {

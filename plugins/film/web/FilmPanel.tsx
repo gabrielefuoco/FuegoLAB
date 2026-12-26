@@ -48,25 +48,27 @@ import {
   type FilmStremioProfilesDto,
 } from "./api";
 import {
+  conNascondi,
   conNome,
-  conOrdine,
   conStato,
+  conTogli,
   muoviRiga,
   type CuraOperazione,
 } from "../shared/cureEditing";
+import { ExploreSection } from "./ExploreSection";
 import {
-  ExploreSection,
-  applyActiveOrderToGroups,
-  getOrderedActiveEntries,
-} from "./ExploreSection";
+  applyActiveOrderToExplore,
+  buildHomeCatalogList,
+  getAuthoritativeActiveIds,
+} from "./homeCatalogs";
 import {
   CompactProfileSelector,
   CompileBannerView,
   ConnectionStatusCard,
   HomeAlertsBanner,
+  HomeCatalogsSection,
   InstallCard,
   ProfileSwitcherCard,
-  RowsSection,
   StateBannerCard,
   type CompileBannerState,
 } from "./FilmHomeSections";
@@ -424,7 +426,7 @@ function ConnectedView({
   const exploreQuery = useQuery<FilmExploreDto>({
     queryKey: keys.explore,
     queryFn: () => fetchFilmExplore(instanceId),
-    enabled: activeTab === "esplora",
+    enabled: activeTab === "home" || activeTab === "esplora",
     ...volatileQueryOptions,
   });
 
@@ -759,21 +761,6 @@ function ConnectedView({
     ],
   );
 
-  const handleToggleRow = useCallback(
-    (rowId: string, nextOn: boolean) => {
-      void enqueueCureWrite(
-        (ops) => conStato(ops, rowId, nextOn),
-        (rows) =>
-          rows.map((row) =>
-            row.rowId === rowId
-              ? { ...row, stato: nextOn ? "accesa" : "spenta" }
-              : row,
-          ),
-      );
-    },
-    [enqueueCureWrite],
-  );
-
   const handleRenameRow = useCallback(
     (rowId: string, nextName: string) =>
       enqueueCureWrite(
@@ -787,31 +774,11 @@ function ConnectedView({
     [enqueueCureWrite],
   );
 
-  const handleMoveRow = useCallback(
-    (rowId: string, direction: "su" | "giu") => {
-      const currentRows = optimisticRowsRef.current ?? rowsQuery.data?.righe ?? [];
-      const currentIds = currentRows.map((row) => row.rowId);
-      const nextIds = muoviRiga(currentIds, rowId, direction);
-      if (nextIds.every((id, index) => id === currentIds[index])) return;
-
-      const byId = new Map(currentRows.map((row) => [row.rowId, row]));
-      void enqueueCureWrite(
-        (ops) => conOrdine(ops, nextIds, currentIds),
-        () =>
-          nextIds
-            .map((id, idx) => {
-              const row = byId.get(id);
-              return row ? { ...row, ordine: idx + 1 } : null;
-            })
-            .filter((row): row is FilmHydratedRowDto => row !== null),
-      );
-    },
-    [enqueueCureWrite, rowsQuery.data?.righe],
-  );
-
   /**
-   * Serializza le scritture Esplora (`attiva` e `ordine`) così due gesti ravvicinati
+   * Serializza le scritture Esplora/Home (`attiva` e `ordine`) così due gesti ravvicinati
    * inviano sempre a YACA la permutazione esatta `ids` aggiornata.
+   * Dopo ogni scrittura invalida tutte le query del plugin così Home ed Esplora restano
+   * coerenti con il manifest Stremio.
    */
   const enqueueExploreWrite = useCallback(
     (
@@ -838,8 +805,7 @@ function ConnectedView({
           const base = optimisticExploreRef.current ?? exploreQuery.data;
           if (base) {
             const updated: FilmExploreDto = {
-              ...base,
-              gruppi: applyActiveOrderToGroups(base.gruppi, result.attivi),
+              ...applyActiveOrderToExplore(base, result.attivi),
               configVersion: result.configVersion ?? base.configVersion,
             };
             queryClient.setQueryData<FilmExploreDto>(keys.explore, updated);
@@ -847,6 +813,7 @@ function ConnectedView({
               applyOptimisticExplore(null);
             }
           }
+          await invalidateFilmQueries(queryClient, keys);
           scheduleCompile();
         } catch (err) {
           if (
@@ -868,30 +835,37 @@ function ConnectedView({
       applyOptimisticExplore,
       exploreQuery.data,
       exploreWriteQueue,
-      keys.explore,
+      keys,
       queryClient,
       scheduleCompile,
     ],
   );
 
-  const handleToggleExplore = useCallback(
-    (entry: FilmExploreEntryDto, nextActive: boolean) => {
+  /**
+   * Toggle unico Home↔Esplora (righe, watchlist, preset, creazioni) via `/api/film/esplora/attiva`.
+   *
+   * Perché non `riga.stato { acceso: false }` per spegnere una riga da Home:
+   * in YACA v8 `shelvesDaSnapshot` (`src/pool/istantanea.js`) esclude le righe con
+   * `stato === "spenta"`, quindi la riga sparirebbe anche da `gruppi.suggerimenti` in Esplora.
+   * `attivaCatalogo({ attivo: false })` invece la toglie da `profile.catalogs`/manifest e la
+   * segna in `cataloghiDisattivati` (così `riconciliaCataloghiProfilo` non la riaccende),
+   * lasciandola disponibile in Esplora per riattivarla in coda.
+   */
+  const handleToggleCatalog = useCallback(
+    (catalogId: string, nextActive: boolean) => {
       const base = optimisticExploreRef.current ?? exploreQuery.data;
       if (!base) return;
-      const currentIds = getOrderedActiveEntries(base.gruppi).map((item) => item.id);
+      const currentIds = getAuthoritativeActiveIds(base);
       const nextIds = nextActive
-        ? currentIds.includes(entry.id)
+        ? currentIds.includes(catalogId)
           ? currentIds
-          : [...currentIds, entry.id]
-        : currentIds.filter((id) => id !== entry.id);
+          : [...currentIds, catalogId]
+        : currentIds.filter((id) => id !== catalogId);
 
-      const optimisticNext: FilmExploreDto = {
-        ...base,
-        gruppi: applyActiveOrderToGroups(base.gruppi, nextIds),
-      };
+      const optimisticNext = applyActiveOrderToExplore(base, nextIds);
       enqueueExploreWrite(optimisticNext, () =>
         postFilmExploreToggle(instanceId, {
-          id: entry.id,
+          id: catalogId,
           attivo: nextActive,
         }),
       );
@@ -899,23 +873,101 @@ function ConnectedView({
     [enqueueExploreWrite, exploreQuery.data, instanceId],
   );
 
-  const handleMoveExplore = useCallback(
+  const handleToggleRow = useCallback(
+    (row: FilmHydratedRowDto, nextOn: boolean) => {
+      if (!row.catalog_id) return;
+      handleToggleCatalog(row.catalog_id, nextOn);
+    },
+    [handleToggleCatalog],
+  );
+
+  const handleToggleCatalogOff = useCallback(
+    (entry: FilmExploreEntryDto) => {
+      handleToggleCatalog(entry.id, false);
+    },
+    [handleToggleCatalog],
+  );
+
+  const handleActivateExplore = useCallback(
+    (entry: FilmExploreEntryDto) => {
+      handleToggleCatalog(entry.id, true);
+    },
+    [handleToggleCatalog],
+  );
+
+  /**
+   * Riordino unico della Home via `POST /api/film/esplora/ordine` con la lista completa
+   * degli id attivi. YACA legge `profile.catalogs` come unica verità per il manifest Stremio,
+   * quindi per le righe non serve inviare anche `riga.ordina` nella cura.
+   */
+  const handleMoveCatalog = useCallback(
     (catalogId: string, direction: "su" | "giu") => {
       const base = optimisticExploreRef.current ?? exploreQuery.data;
       if (!base) return;
-      const currentIds = getOrderedActiveEntries(base.gruppi).map((item) => item.id);
-      const nextIds = muoviRiga(currentIds, catalogId, direction);
+      const currentIds = getAuthoritativeActiveIds(base);
+      const visibleIds = buildHomeCatalogList(
+        base,
+        optimisticRowsRef.current ?? rowsQuery.data?.righe ?? [],
+      ).map((item) => item.id);
+
+      let nextIds: string[];
+      if (visibleIds.includes(catalogId)) {
+        const visibleIdx = visibleIds.indexOf(catalogId);
+        const neighborIdx = direction === "su" ? visibleIdx - 1 : visibleIdx + 1;
+        const neighborId = visibleIds[neighborIdx];
+        if (!neighborId) return;
+        const posA = currentIds.indexOf(catalogId);
+        const posB = currentIds.indexOf(neighborId);
+        if (posA === -1 || posB === -1) return;
+        nextIds = [...currentIds];
+        nextIds[posA] = neighborId;
+        nextIds[posB] = catalogId;
+      } else {
+        nextIds = muoviRiga(currentIds, catalogId, direction);
+      }
+
       if (nextIds.every((id, index) => id === currentIds[index])) return;
 
-      const optimisticNext: FilmExploreDto = {
-        ...base,
-        gruppi: applyActiveOrderToGroups(base.gruppi, nextIds),
-      };
+      const optimisticNext = applyActiveOrderToExplore(base, nextIds);
       enqueueExploreWrite(optimisticNext, () =>
         postFilmExploreOrder(instanceId, { ids: nextIds }),
       );
     },
-    [enqueueExploreWrite, exploreQuery.data, instanceId],
+    [enqueueExploreWrite, exploreQuery.data, instanceId, rowsQuery.data?.righe],
+  );
+
+  /**
+   * Nasconde una riga del motore (`riga.stato { acceso: false }` + `riga.nascondi`) oppure
+   * rimuove una riga dell'agente (`riga.togli`), così esce sia dalla Home sia da Esplora.
+   */
+  const handleHideRow = useCallback(
+    (row: FilmHydratedRowDto) => {
+      const baseExplore = optimisticExploreRef.current ?? exploreQuery.data;
+      if (baseExplore && row.catalog_id) {
+        const nextIds = getAuthoritativeActiveIds(baseExplore).filter(
+          (id) => id !== row.catalog_id,
+        );
+        applyOptimisticExplore(applyActiveOrderToExplore(baseExplore, nextIds));
+      }
+
+      if (row.origine === "motore") {
+        void enqueueCureWrite(
+          (ops) => conNascondi(conStato(ops, row.rowId, false), row.rowId, true),
+          (rows) =>
+            rows.map((item) =>
+              item.rowId === row.rowId
+                ? { ...item, stato: "spenta", nascosta: true }
+                : item,
+            ),
+        );
+      } else {
+        void enqueueCureWrite(
+          (ops) => conTogli(ops, row.rowId),
+          (rows) => rows.filter((item) => item.rowId !== row.rowId),
+        );
+      }
+    },
+    [applyOptimisticExplore, enqueueCureWrite, exploreQuery.data],
   );
 
   const profileActions = useFilmProfileActions({
@@ -986,12 +1038,17 @@ function ConnectedView({
             />
           ) : null}
 
-          <RowsSection
+          <HomeCatalogsSection
+            instanceId={instanceId}
+            resetKey={`${activeProfileId ?? ""}:${exploreResetNonce}`}
             state={stateQuery.data}
-            query={rowsQuery}
+            exploreQuery={exploreQuery}
+            rowsQuery={rowsQuery}
+            displayedExplore={displayedExplore}
             rows={displayedRows}
-            canEdit={canEditRows}
+            canEditCure={canEditRows}
             renameErrors={rowRenameErrors}
+            actionError={exploreActionError}
             onClearRenameError={(rowId) =>
               setRowRenameErrors((prev) => {
                 if (!(rowId in prev)) return prev;
@@ -1000,10 +1057,14 @@ function ConnectedView({
                 return copy;
               })
             }
-            onToggle={handleToggleRow}
-            onRename={handleRenameRow}
-            onMove={handleMoveRow}
-            onRetry={() => void rowsQuery.refetch({ cancelRefetch: false })}
+            onToggleRow={handleToggleRow}
+            onToggleCatalogOff={handleToggleCatalogOff}
+            onRenameRow={handleRenameRow}
+            onMoveCatalog={handleMoveCatalog}
+            onHideRow={handleHideRow}
+            onRetryExplore={() => void exploreQuery.refetch({ cancelRefetch: false })}
+            onRetryRows={() => void rowsQuery.refetch({ cancelRefetch: false })}
+            onGoToExplore={() => setActiveTab("esplora")}
           />
         </div>
       ) : activeTab === "esplora" ? (
@@ -1017,6 +1078,7 @@ function ConnectedView({
             instanceId={instanceId}
             query={exploreQuery}
             displayedData={displayedExplore}
+            rows={displayedRows}
             resetKey={`${activeProfileId ?? ""}:${exploreResetNonce}`}
             actionError={exploreActionError}
             compileBannerNode={
@@ -1026,8 +1088,7 @@ function ConnectedView({
                 </div>
               ) : null
             }
-            onToggle={handleToggleExplore}
-            onMove={handleMoveExplore}
+            onActivate={handleActivateExplore}
             onRetry={() => void exploreQuery.refetch({ cancelRefetch: false })}
           />
         </div>

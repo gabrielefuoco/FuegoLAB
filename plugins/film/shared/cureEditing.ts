@@ -343,6 +343,25 @@ export function conNascondi(
 }
 
 /**
+ * Aggiorna o aggiunge `riga.togli` per rimuovere una riga dell'agente (o spegnere una riga
+ * del motore), preservando tutte le altre operazioni.
+ */
+export function conTogli(
+  ops: readonly CuraOperazione[],
+  rowId: string,
+): CuraOperazione[] {
+  const cleanId = normalizeRowId(rowId);
+  const nextOp: CuraOpTogli = { op: "riga.togli", rowId: cleanId };
+  const result = upsertOp(
+    stripReset(ops),
+    nextOp,
+    (item) => item.op === "riga.togli" && item.rowId === cleanId,
+  );
+  assertOpsLimit(result);
+  return result;
+}
+
+/**
  * Aggiorna o aggiunge `riga.rinomina` per `rowId`, preservando tutte le altre operazioni.
  * Applica trim e verifica il limite di 32 caratteri imposto da YACA.
  */
