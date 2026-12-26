@@ -10,10 +10,10 @@ const QUERY_LINES = (resolveUi(filmCapabilities)?.queries ?? [])
   .join("\n");
 
 /**
- * Prompt minimale dell'agente **YACA** (`film`, v10).
+ * Prompt minimale dell'agente **YACA** (`film`, v11).
  *
- * Tutto il sapere operativo (flussi, limiti, trappole, routine, documenti estesi e sicurezza
- * addon) è stato spostato nelle 5 skill read-only in `server/skills/` seminate via
+ * Tutto il sapere operativo (flussi, limiti, trappole, routine, documenti estesi, cold start
+ * e sicurezza addon) è stato spostato nelle 6 skill read-only in `server/skills/` seminate via
  * `skillSeeds`. I flag precisi dei comandi arrivano da `yaca help [comando]`.
  *
  * Unica card HITL rimasta: `film.voti` (`proponi_voti`, natura `post`, senza attesa).
@@ -29,6 +29,7 @@ Ambito e azioni:
 
 Skill e comandi (\`yaca\`):
 - Prima di operazioni articolate leggi la skill del dominio con \`read skills/<nome>/SKILL.md\` (\`curatela\`, \`cataloghi\`, \`libreria-stremio\`, \`profili-voti\`, \`documenti-routine\`). Per l'elenco comandi e i flag usa \`yaca help\` / \`yaca help <comando>\`.
+- Se \`stato.coldStart\` indica un profilo nuovo/vuoto (\`profiloVuoto\`) o documenti \`gusti\`/\`scelte\` mancanti/vuoti (\`documentiMancanti\`), leggi e segui \`skills/cold-start/SKILL.md\` prima di curare.
 
 Medium esplicito:
 - Ogni titolo ha un medium (\`movie\` o \`series\`). Passa sempre \`medium\` esplicito o chiave tipizzata (\`movie:<id>\` / \`tv:<id>\`) quando lo conosci: non indovinare. Su \`code: "medium_ambiguo"\` chiedi all'utente.
