@@ -132,23 +132,26 @@ function isCompileInProgressError(err: unknown): boolean {
 }
 
 /**
- * Deduplica per profilo e insieme di `tmdbId` (ordinati) nello stesso turno:
- * riproporre la stessa lista di titoli visti produce una sola card.
+ * Deduplica per profilo e insieme di chiavi canoniche (ordinate) nello stesso turno:
+ * riproporre la stessa lista di titoli produce una sola card. Include il medium
+ * (`movie:1420` vs `tv:1420`) così film e serie omonimi non collidono; le card legacy
+ * senza medium ricadono sul solo `tmdbId`.
  */
 export function filmVotesDedupeKey(payload: {
   profileId?: string | null;
-  items?: ReadonlyArray<{ tmdbId: number }>;
+  items?: ReadonlyArray<{ tmdbId: number; medium?: FilmMedium }>;
 }): string | null {
-  const ids = (payload.items ?? [])
-    .map((item) => item.tmdbId)
-    .filter((id) => Number.isSafeInteger(id) && id > 0)
-    .sort((a, b) => a - b)
-    .map(String);
-  if (ids.length === 0) return null;
+  const keys = (payload.items ?? [])
+    .filter((item) => Number.isSafeInteger(item.tmdbId) && item.tmdbId > 0)
+    .map((item) =>
+      item.medium ? chiaveSeme(item.medium, item.tmdbId) : String(item.tmdbId),
+    )
+    .sort();
+  if (keys.length === 0) return null;
   return buildDedupeKey([
     "film-voti",
     payload.profileId?.trim() || "active",
-    ...ids,
+    ...keys,
   ]);
 }
 

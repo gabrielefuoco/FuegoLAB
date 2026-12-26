@@ -38,6 +38,8 @@ Usa `yaca help` o `yaca help <comando>` per flag, tipi ed esempi precisi. Per la
 - **`proponi_voti` (unica card HITL `film.voti`, natura `post`)**:
   - **Non blocca il turno**: non aspettare risposta né chiamare `hitl_wait`.
   - Propone fino a **5 titoli** (Amato / Piaciuto / Non mi è piaciuto / Salta) con il medium preso dal seme (`medium`/`chiave`).
+  - **Modalità semi (default)**: senza `candidati` legge i titoli `watched` non votati più recenti. Usa questa modalità per i profili con semi già presenti.
+  - **Modalità candidati (`--candidati`)**: per titoli arbitrari non ancora nei semi (es. cold start), passa 1–5 chiavi tipizzate (`movie:<id>`/`tv:<id>`, `{ chiave }` oppure `{ tmdbId, medium? }`) via `--candidati '["movie:438631","tv:1396"]'` o `--json '{"candidati":["movie:438631","tv:1396"]}'`. Non legge `/seeds`, ignora `quanti` e `medium` globale, deduplica per chiave canonica (`movie:1420` ≠ `tv:1420`) ed esclude comunque i già saltati (salvo `--ignoraSaltati false`). Non usarla al posto del flusso semi senza motivo.
   - Alla conferma dell'utente il segnale viene scritto con chiave tipizzata e, se almeno un voto viene registrato, **la home si ricompila da sola**.
   - Alla proposta non scrive e non compila nulla: **non chiamare mai `segna_gusto`** per voti proposti o dedotti.
   - Dopo un audit o «curiamo», se `voti.vistiSenzaVoto` ≥ ~5 e l'utente non l'ha escluso, aprire `proponi_voti` è un passo naturale.
@@ -56,5 +58,6 @@ yaca profili_stremio
 yaca segna_gusto --tmdbId tv:1420 --tipo loved
 yaca visti_non_votati --ignoraSaltati false
 yaca proponi_voti --quanti 5
+yaca proponi_voti --json '{"candidati":["movie:438631","tv:1396"]}'
 yaca dettaglio_titolo --tmdbId 157336 --medium movie
 ```
