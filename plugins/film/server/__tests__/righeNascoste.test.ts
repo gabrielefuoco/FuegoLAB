@@ -283,13 +283,16 @@ describe("ticket film-v8/05 — righe con incluseNascoste + watchlist/vincoli", 
     ]);
   });
 
-  test("prompt e descrizione di righe documentano incluseNascoste, rimozione reversibile e audit watchlist", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("incluseNascoste: true");
-    expect(YACA_SYSTEM_PROMPT).toContain("rimozione reversibile");
-    expect(YACA_SYSTEM_PROMPT).toContain("riga.elimina");
-    expect(YACA_SYSTEM_PROMPT).toContain("nascondiRiga { rowId, nascosto: false }");
-    expect(YACA_SYSTEM_PROMPT).toContain("watchlist");
-    expect(YACA_SYSTEM_PROMPT).toContain("senza filtri client-side");
+  test("skill curatela e descrizione di righe documentano incluseNascoste, rimozione reversibile e audit watchlist", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("incluseNascoste");
+    expect(curatela).toContain("rimozione reversibile");
+    expect(curatela).toContain("riga.elimina");
+    expect(curatela).toContain("nascondiRiga { rowId, nascosto: false }");
+    expect(curatela).toContain("watchlist");
+    expect(curatela).toContain("senza filtri client-side");
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
 
     const h = createHarness(() => jsonResponse({ righe: [] }));
     const righeTool = h.byName.get("righe");

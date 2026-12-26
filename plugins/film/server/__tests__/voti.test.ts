@@ -24,6 +24,7 @@ import {
   type FilmVotesResult,
 } from "../index";
 import { FilmVotesPayloadSchema } from "../hitlHandlers";
+import { documentiRoutineSkillFiles } from "../skills";
 import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
@@ -725,13 +726,14 @@ describe("ticket 07 — proponi_voti, handler film.voti e routine settimanale", 
       expect(ensuredAgain?.name).toBe("Controllo film domenicale");
       expect(findRoutine(db, created!.id)?.paused).toBe(true);
 
-      // Prompt e label dichiarano `proponi_voti` e la regola di non fare rumore.
+      // Prompt minimale e skill documenti-routine dichiarano `proponi_voti` e la routine notturna.
+      const docsSkill = documentiRoutineSkillFiles()["SKILL.md"]!;
       expect(FILM_TOOL_LABELS.proponi_voti).toBeTruthy();
       expect(YACA_SYSTEM_PROMPT).toContain("proponi_voti");
-      expect(YACA_SYSTEM_PROMPT).toMatch(/Routine notturna/i);
-      expect(YACA_SYSTEM_PROMPT).toMatch(/mano libera sulla cura/i);
-      expect(YACA_SYSTEM_PROMPT).toMatch(/azioni autonome della routine/i);
-      expect(YACA_SYSTEM_PROMPT).toMatch(/tutto tranquillo/i);
+      expect(docsSkill).toMatch(/Routine notturna/i);
+      expect(docsSkill).toMatch(/mano libera sulla cura/i);
+      expect(docsSkill).toMatch(/azioni autonome della routine/i);
+      expect(docsSkill).toMatch(/tutto tranquillo/i);
     } finally {
       sqlite.close();
     }

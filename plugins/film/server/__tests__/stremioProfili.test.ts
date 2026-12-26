@@ -564,12 +564,15 @@ describe("sotto-profili Stremio (ticket film-v6/04)", () => {
     }
   });
 
-  test("prompt dichiara fallback YACA, scope account-wide e divieto profili locali Windows", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("profili_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("addon_profilo_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("collega_profilo_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("duplica_profilo");
-    expect(YACA_SYSTEM_PROMPT).toContain("account-wide");
-    expect(YACA_SYSTEM_PROMPT).toContain("Stremio Windows non sono raggiungibili");
+  test("skill profili-voti dichiara fallback YACA, scope account-wide e divieto profili locali Windows", async () => {
+    const { profiliVotiSkillFiles } = await import("../skills");
+    const profili = profiliVotiSkillFiles()["SKILL.md"]!;
+    expect(profili).toContain("profili_stremio");
+    expect(profili).toContain("addon_profilo_stremio");
+    expect(profili).toContain("collega_profilo_stremio");
+    expect(profili).toContain("duplica_profilo");
+    expect(profili).toContain("account-wide");
+    expect(profili).toContain("Stremio Windows non sono raggiungibili");
+    expect(YACA_SYSTEM_PROMPT).toContain("profili-voti");
   });
 });

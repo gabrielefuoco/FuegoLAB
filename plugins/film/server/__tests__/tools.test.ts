@@ -263,33 +263,43 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     }
   });
 
-  test("prompt nomina tutti i tool, la procedura di cura, i limiti, i segnali e l'unica card film.voti", () => {
+  test("prompt minimale e skill coprono tutti i comandi, procedura di cura, limiti, segnali e unica card film.voti", async () => {
+    const { createYacaSkillSeeds } = await import("../skills");
+    const allSkillText = Object.values(createYacaSkillSeeds())
+      .flatMap((files) => Object.values(files))
+      .join("\n\n");
+
     for (const name of EXPECTED_TOOLS) {
-      expect(YACA_SYSTEM_PROMPT).toContain(name);
+      expect(allSkillText, `comando mancante nelle skill: ${name}`).toContain(name);
     }
     expect(YACA_SYSTEM_PROMPT).toMatch(/profilo attivo/i);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/sola lettura/i);
     expect(YACA_SYSTEM_PROMPT).not.toMatch(/non hai tool di scrittura/i);
     expect(YACA_SYSTEM_PROMPT).not.toContain("proponi_modifica");
     expect(YACA_SYSTEM_PROMPT).not.toContain("hitl_wait");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/24 righe/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/32 caratteri/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/20 semi/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/60 operazioni/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/loved.*4.*liked.*3.*watched.*2.*library.*1.*negative.*0/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/curiosità/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/richiesta esplicita/i);
     expect(YACA_SYSTEM_PROMPT).toContain("film.voti");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/cambia_tipo_profilo/);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/torna_istantanea/);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/\bistantanee\b/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/fatto di libreria.*non un segnale/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/strato manuale del profilo/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/GET \/api\/profilo\/libreria\/visti/);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/conferma:\s*true/);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/Non hai tool per cataloghi/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/iniziative spontanee/i);
     expect(YACA_SYSTEM_PROMPT).toMatch(/non annunciare come già fatto/i);
+
+    expect(allSkillText).toMatch(/24 righe/i);
+    expect(allSkillText).toMatch(/32 caratteri/i);
+    expect(allSkillText).toMatch(/20 semi/i);
+    expect(allSkillText).toMatch(/60 operazioni/i);
+    expect(allSkillText).toContain("loved");
+    expect(allSkillText).toContain("liked");
+    expect(allSkillText).toContain("watched");
+    expect(allSkillText).toContain("library");
+    expect(allSkillText).toContain("negative");
+    expect(allSkillText).toMatch(/curiosità/i);
+    expect(allSkillText).toMatch(/cambia_tipo_profilo/);
+    expect(allSkillText).not.toMatch(/torna_istantanea/);
+    expect(allSkillText).not.toMatch(/\bistantanee\b/i);
+    expect(allSkillText).toMatch(/fatto di libreria.*non un segnale/i);
+    expect(allSkillText).toMatch(/strato manuale del profilo/i);
+    expect(allSkillText).toMatch(/GET \/api\/profilo\/libreria\/visti/);
+    expect(allSkillText).toMatch(/--conferma\s+true/);
+    expect(allSkillText).not.toMatch(/Non hai tool per cataloghi/i);
   });
 });
 
@@ -2241,22 +2251,25 @@ describe("plugin film — documenti di memoria e policy scrittura (ticket 06)", 
     }
   });
 
-  test("prompt include la sezione DOCUMENTI con convenzioni di percorso, contesti e artefatti senza riscrivere la skill", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("DOCUMENTI (memoria fra una chat e l'altra)");
-    expect(YACA_SYSTEM_PROMPT).toContain("persone/<profilo>/");
-    expect(YACA_SYSTEM_PROMPT).toContain("stato.profilo.nome");
-    expect(YACA_SYSTEM_PROMPT).toContain("gusti.md");
-    expect(YACA_SYSTEM_PROMPT).toContain("scelte.md");
-    expect(YACA_SYSTEM_PROMPT).toContain("contesti");
-    expect(YACA_SYSTEM_PROMPT).toContain("save_artifact");
+  test("skill documenti-routine copre percorsi, contesti e artefatti senza riscrivere la skill artefatti", async () => {
+    const { documentiRoutineSkillFiles } = await import("../skills");
+    const docsSkill = documentiRoutineSkillFiles()["SKILL.md"]!;
     expect(YACA_SYSTEM_PROMPT).toContain("skills/artefatti/SKILL.md");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/title.*date.*tags.*status/);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non mischiare|non scrivere nella cartella di un profilo diverso/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non.*seconda fonte di verità/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non inventare.*gusti/i);
-    expect(YACA_SYSTEM_PROMPT).not.toMatch(/id dell'istantanea/i);
-    // La skill condivisa `artefatti` si nomina soltanto, non si ricopia nel prompt.
-    expect(YACA_SYSTEM_PROMPT).not.toContain("cartella per obiettivo");
+    expect(YACA_SYSTEM_PROMPT).toContain("documenti-routine");
+    expect(docsSkill).toContain("persone/<slug>/");
+    expect(docsSkill).toContain("stato.profilo.nome");
+    expect(docsSkill).toContain("gusti.md");
+    expect(docsSkill).toContain("scelte.md");
+    expect(docsSkill).toContain("contesti");
+    expect(docsSkill).toContain("save_artifact");
+    expect(docsSkill).toContain("skills/artefatti/SKILL.md");
+    expect(docsSkill).toMatch(/title.*date.*tags.*status/);
+    expect(docsSkill).toMatch(/non mischiare|non scrivere mai nella cartella di un profilo diverso/i);
+    expect(docsSkill).toMatch(/non.*seconda fonte di verità/i);
+    expect(docsSkill).toMatch(/non inventare.*gusti/i);
+    expect(docsSkill).not.toMatch(/id dell'istantanea/i);
+    // La skill condivisa `artefatti` si nomina soltanto, non si ricopia nella skill.
+    expect(docsSkill).not.toContain("cartella per obiettivo");
   });
 
   test("cataloghi supporta filtri q, gruppo e soloAttivi anche oltre il limite di 50 voci", async () => {

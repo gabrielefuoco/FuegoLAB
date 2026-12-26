@@ -748,10 +748,13 @@ describe("ticket film-v5/08 — riga.nascondi (12ª op), anteprima vera righe sp
     expect(data.righe[1]?.anteprimabile).toBe(false);
   });
 
-  test("prompt e descrizioni dichiarano le 12 operazioni, riga.nascondi e righeMotore.nascoste", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("12 operazioni");
-    expect(YACA_SYSTEM_PROMPT).toContain("riga.nascondi");
-    expect(YACA_SYSTEM_PROMPT).toContain("righeMotore.nascoste");
-    expect(YACA_SYSTEM_PROMPT).toContain("cura.svuota");
+  test("skill curatela e prompt minimale dichiarano le 12 operazioni, riga.nascondi e righeMotore.nascoste", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("12 operazioni");
+    expect(curatela).toContain("riga.nascondi");
+    expect(curatela).toContain("righeMotore.nascoste");
+    expect(curatela).toContain("cura.svuota");
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 });

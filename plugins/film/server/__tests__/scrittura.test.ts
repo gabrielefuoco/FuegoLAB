@@ -840,11 +840,15 @@ describe("film-v3/07 — pre-validazione rowId e verifica ordine post-PUT", () =
     expect(String(bodyWarn.avviso)).toContain("r_2");
   });
 
-  test("prompt documenta risposte compatte, batch/ordine parziale, retry 409 e pre-validazione rowId", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("completo: true");
-    expect(YACA_SYSTEM_PROMPT).toContain("compila: false");
-    expect(YACA_SYSTEM_PROMPT).toContain("voci: [{ id, attivo }]");
-    expect(YACA_SYSTEM_PROMPT).toContain("row_id_non_trovato");
-    expect(YACA_SYSTEM_PROMPT).toContain("idSpariti");
+  test("skill documentano risposte compatte, batch/ordine parziale, retry 409 e pre-validazione rowId", async () => {
+    const { cataloghiSkillFiles, curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    const cataloghi = cataloghiSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("completo: true");
+    expect(cataloghi).toContain("compila: false");
+    expect(cataloghi).toContain("voci: [{ id, attivo }]");
+    expect(curatela).toContain("row_id_non_trovato");
+    expect(curatela).toContain("idSpariti");
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 });

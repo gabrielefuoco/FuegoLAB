@@ -498,10 +498,13 @@ describe("verifica righe motore post-compilazione (ticket 04)", () => {
     });
   });
 
-  test("il prompt spiega come gestire un avviso righe motore", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("righeMotore.nonRispettate");
-    expect(YACA_SYSTEM_PROMPT).toContain("riapplica la modifica una sola volta con gli id nuovi");
-    expect(YACA_SYSTEM_PROMPT).toContain("senza annunciare come fatto ciò che non lo è");
+  test("la skill curatela spiega come gestire un avviso righe motore", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("righeMotore.nonRispettate");
+    expect(curatela).toContain("riapplica la modifica una sola volta con gli id nuovi");
+    expect(curatela).toContain("senza annunciare come fatto ciò che non lo è");
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 
   test("riga.togli su riga agente presente in righeOrfane non genera falso avviso righeMotore", async () => {

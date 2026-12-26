@@ -456,10 +456,12 @@ describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", 
     expect(Value.Check(FilmVotesPayloadSchema, oldVotes)).toBe(true);
   });
 
-  test("il prompt impone il medium esplicito e vieta di insistere dopo medium_ambiguo", () => {
+  test("il prompt impone il medium esplicito e la skill vieta di insistere dopo medium_ambiguo", async () => {
+    const { profiliVotiSkillFiles } = await import("../skills");
+    const scala = profiliVotiSkillFiles()["references/scala-segnali.md"]!;
     expect(YACA_SYSTEM_PROMPT).toMatch(/medium esplicito/i);
     expect(YACA_SYSTEM_PROMPT).toContain("medium_ambiguo");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/non insistere/i);
+    expect(scala).toMatch(/non insistere/i);
   });
 
   /**
@@ -495,10 +497,13 @@ describe("ticket 05 — retrocompatibilità dei payload senza medium e prompt", 
     }
   });
 
-  test("il prompt spiega semi con medium/chiave, righe con semiChiavi e chiavi tipizzate in segnali e cure", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("semiChiavi");
-    expect(YACA_SYSTEM_PROMPT).toContain("chiave");
-    expect(YACA_SYSTEM_PROMPT).toContain("tv:1420");
+  test("le skill spiegano semi con medium/chiave, righe con semiChiavi e chiavi tipizzate in segnali e cure", async () => {
+    const { curatelaSkillFiles, profiliVotiSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    const profili = profiliVotiSkillFiles()["SKILL.md"]!;
+    expect(curatela).toContain("semiChiavi");
+    expect(curatela).toContain("chiave");
+    expect(profili).toContain("tv:1420");
     expect(YACA_SYSTEM_PROMPT).toMatch(/chiave tipizzata/i);
   });
 });

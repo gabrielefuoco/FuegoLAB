@@ -425,11 +425,14 @@ describe("Addon Stremio v6 (§4.17) — tool addon_stremio e aggiorna_yaca", () 
     ]);
   });
 
-  test("prompt e label espongono addon_stremio e aggiorna_yaca", () => {
+  test("skill libreria-stremio e label espongono addon_stremio e aggiorna_yaca", async () => {
+    const { libreriaStremioSkillFiles } = await import("../skills");
+    const lib = libreriaStremioSkillFiles()["SKILL.md"]!;
     expect(FILM_TOOL_LABELS.addon_stremio).toBeTruthy();
     expect(FILM_TOOL_LABELS.aggiorna_yaca).toBeTruthy();
-    expect(YACA_SYSTEM_PROMPT).toContain("addon_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("aggiorna_yaca");
+    expect(lib).toContain("addon_stremio");
+    expect(lib).toContain("aggiorna_yaca");
+    expect(YACA_SYSTEM_PROMPT).toContain("libreria-stremio");
   });
 
   test("gestisci_addon_stremio e ripristina_addon_stremio eseguono azioni dirette con dryRun e senza esporre URL", async () => {

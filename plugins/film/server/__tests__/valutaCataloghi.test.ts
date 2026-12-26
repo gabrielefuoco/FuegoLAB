@@ -368,9 +368,13 @@ describe("valuta_cataloghi", () => {
     expect(String(cataloghi[1]?.errore)).toContain("vuoto");
   });
 
-  test("prompt prescrive valuta_cataloghi/anteprima prima di attivare e qualità Esplora nell'audit", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("valuta_cataloghi");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/prima di attivare un catalogo Esplora/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/qualità Esplora/i);
+  test("skill prescrivono valuta_cataloghi/anteprima prima di attivare e qualità Esplora nell'audit", async () => {
+    const { cataloghiSkillFiles, curatelaSkillFiles } = await import("../skills");
+    const cataloghi = cataloghiSkillFiles()["SKILL.md"]!;
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
+    expect(cataloghi).toContain("valuta_cataloghi");
+    expect(cataloghi).toMatch(/prima di attivare un catalogo Esplora/i);
+    expect(curatela).toMatch(/qualità Esplora/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("cataloghi");
   });
 });

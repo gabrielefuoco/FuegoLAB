@@ -524,14 +524,17 @@ describe("libreria Stremio via Datastore (YACA v6 §4.17 §2)", () => {
     harness.sqlite.close();
   });
 
-  test("il prompt distingue libreria Stremio da vista YACA ed elenca i tool come azioni dirette", () => {
-    expect(YACA_SYSTEM_PROMPT).toContain("libreria_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("correggi_item_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("rimuovi_item_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("ripara_libreria_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("snapshot_libreria_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("ripristina_libreria_stremio");
-    expect(YACA_SYSTEM_PROMPT).toContain("/api/profilo/libreria");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/solo su richiesta esplicita/i);
+  test("la skill libreria-stremio distingue libreria Stremio da vista YACA ed elenca i comandi come azioni dirette", async () => {
+    const { libreriaStremioSkillFiles } = await import("../skills");
+    const lib = libreriaStremioSkillFiles()["SKILL.md"]!;
+    expect(lib).toContain("libreria_stremio");
+    expect(lib).toContain("correggi_item_stremio");
+    expect(lib).toContain("rimuovi_item_stremio");
+    expect(lib).toContain("ripara_libreria_stremio");
+    expect(lib).toContain("snapshot_libreria_stremio");
+    expect(lib).toContain("ripristina_libreria_stremio");
+    expect(lib).toContain("/api/profilo/libreria");
+    expect(lib).toMatch(/solo su richiesta esplicita/i);
+    expect(YACA_SYSTEM_PROMPT).toContain("libreria-stremio");
   });
 });

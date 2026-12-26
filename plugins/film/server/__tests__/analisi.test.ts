@@ -104,16 +104,19 @@ function makeTitles(ids: number[], medium: "movie" | "series" = "movie", withTit
 }
 
 describe("plugin film — analizza_home (ticket 10)", () => {
-  test("registra il tool e aggiorna il prompt con le regole anti-duplicazione", () => {
+  test("registra il tool e documenta nella skill curatela le regole anti-duplicazione", async () => {
+    const { curatelaSkillFiles } = await import("../skills");
+    const curatela = curatelaSkillFiles()["SKILL.md"]!;
     expect(FILM_TOOL_LABELS.analizza_home).toBeTruthy();
-    expect(YACA_SYSTEM_PROMPT).toContain("analizza_home");
-    expect(YACA_SYSTEM_PROMPT).toMatch(/tesi distinta/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/Sitcom.*Sitcom americane/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/Sci-fi.*Fantascienza/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/poche righe ben fatte/i);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/compila.*analizza_home/is);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/sogliaTitoliComuni/);
-    expect(YACA_SYSTEM_PROMPT).toMatch(/includiSpente/);
+    expect(curatela).toContain("analizza_home");
+    expect(curatela).toMatch(/tesi distinta/i);
+    expect(curatela).toMatch(/Sitcom.*Sitcom americane/i);
+    expect(curatela).toMatch(/Sci-fi.*Fantascienza/i);
+    expect(curatela).toMatch(/poche righe ben fatte/i);
+    expect(curatela).toMatch(/compila.*analizza_home/is);
+    expect(curatela).toMatch(/sogliaTitoliComuni/);
+    expect(curatela).toMatch(/includiSpente/);
+    expect(YACA_SYSTEM_PROMPT).toContain("curatela");
   });
 
   test("nessuna sovrapposizione, nessuna riga vuota, tutti i semi positivi coperti (negative esclusi)", async () => {

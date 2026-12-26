@@ -530,10 +530,13 @@ describe("ticket 06 — voti saltati persistenti e visti_non_votati", () => {
     }
   });
 
-  test("prompt e label documentano visti_non_votati e ignoraSaltati", () => {
+  test("skill profili-voti e label documentano visti_non_votati e ignoraSaltati", async () => {
+    const { profiliVotiSkillFiles } = await import("../skills");
+    const profili = profiliVotiSkillFiles()["SKILL.md"]!;
     expect(FILM_TOOL_LABELS.visti_non_votati).toBeTruthy();
-    expect(YACA_SYSTEM_PROMPT).toContain("visti_non_votati");
-    expect(YACA_SYSTEM_PROMPT).toContain("ignoraSaltati");
-    expect(YACA_SYSTEM_PROMPT).toContain("voti.saltati");
+    expect(profili).toContain("visti_non_votati");
+    expect(profili).toContain("ignoraSaltati");
+    expect(profili).toContain("voti.saltati");
+    expect(YACA_SYSTEM_PROMPT).toContain("profili-voti");
   });
 });
