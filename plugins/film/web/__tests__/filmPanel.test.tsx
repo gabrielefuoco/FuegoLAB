@@ -467,6 +467,19 @@ describe("FilmPanelView", () => {
           troncato: false,
         });
       }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          gruppi: {},
+          attivi: [],
+          fissi: [
+            { id: "yaca_search_standard", type: "movie", nome: "Ricerca" },
+            { id: "yaca_search_standard", type: "series", nome: "Ricerca" },
+          ],
+          configVersion: null,
+        });
+      }
       return json({}, 404);
     }) as unknown as typeof fetch;
 
@@ -654,25 +667,83 @@ describe("FilmPanelView", () => {
         });
       }
       if (url.startsWith("/api/film/esplora?")) {
-        return json({
-          profiloId: activeProfile,
-          tipo: activeProfile === "p2" ? "anime" : "generale",
-          configVersion: "v2",
-          gruppi: {
-            watchlist: [
-              {
-                id: "wl_anime",
-                nome: "Watchlist Anime",
+        return json(
+          activeProfile === "p1"
+            ? {
+                profiloId: "p1",
+                tipo: "generale",
+                configVersion: "v2",
+                attivi: ["yaca_r_1_movie", "yaca_r_2_movie"],
+                gruppi: {
+                  suggerimenti: [
+                    {
+                      id: "yaca_r_1_movie",
+                      nome: "Sci-fi del venerdì",
+                      tipo: "film",
+                      media: "movie",
+                      stremioType: "movie",
+                      fonte: "grafo",
+                      attivo: true,
+                      ordine: 0,
+                    },
+                    {
+                      id: "yaca_r_2_movie",
+                      nome: "Riga rotta",
+                      tipo: "film",
+                      media: "movie",
+                      stremioType: "movie",
+                      fonte: "grafo",
+                      attivo: true,
+                      ordine: 1,
+                    },
+                  ],
+                  watchlist: [
+                    {
+                      id: "wl_anime",
+                      nome: "Watchlist Anime",
+                      tipo: "anime",
+                      media: null,
+                      stremioType: "anime",
+                      fonte: "watchlist",
+                      attivo: false,
+                      ordine: null,
+                    },
+                  ],
+                },
+              }
+            : {
+                profiloId: "p2",
                 tipo: "anime",
-                media: null,
-                stremioType: "anime",
-                fonte: "watchlist",
-                attivo: true,
-                ordine: 0,
+                configVersion: "v2",
+                attivi: ["yaca_ani_series"],
+                gruppi: {
+                  suggerimenti: [
+                    {
+                      id: "yaca_ani_series",
+                      nome: "Anime della sera",
+                      tipo: "anime",
+                      media: "series",
+                      stremioType: "series",
+                      fonte: "grafo",
+                      attivo: true,
+                      ordine: 0,
+                    },
+                  ],
+                  watchlist: [
+                    {
+                      id: "wl_anime",
+                      nome: "Watchlist Anime",
+                      tipo: "anime",
+                      media: null,
+                      stremioType: "anime",
+                      fonte: "watchlist",
+                      attivo: false,
+                      ordine: null,
+                    },
+                  ],
+                },
               },
-            ],
-          },
-        });
+        );
       }
       return json({}, 404);
     }) as unknown as typeof fetch;
@@ -691,12 +762,12 @@ describe("FilmPanelView", () => {
     expect(container.textContent).not.toContain("Installa in Stremio");
     expect(container.textContent).toContain("2 nuovi segnali");
 
-    // Righe ordinate con poster (solo titolo, niente anno), fallback errore e fallback catalog_id null
+    // Righe attive ordinate con poster (solo titolo, niente anno) e fallback errore riga.
+    // La riga senza catalog_id non fa parte del manifest Stremio e resta fuori dalla Home.
     const rowNodes = [...container.querySelectorAll("[data-row-id]")];
     expect(rowNodes.map((n) => n.getAttribute("data-row-id"))).toEqual([
       "r_1",
       "r_2",
-      "r_3",
     ]);
     const posterImg = container.querySelector('img[alt="Matrix"]') as HTMLImageElement | null;
     expect(posterImg?.getAttribute("src")).toBe("https://yaca.test/posters/matrix.jpg");
@@ -706,7 +777,6 @@ describe("FilmPanelView", () => {
     expect(container.textContent).not.toContain("Motore");
     expect(container.textContent).not.toContain("Agente");
     expect(container.textContent).toContain("Timeout anteprima");
-    expect(container.textContent).toContain("TMDB 604");
 
     // Switch profilo via selettore compatto chiama POST /api/film/profili/attiva e ricarica Home
     const prevStateCalls = stateFetchCount;
@@ -776,6 +846,9 @@ describe("FilmPanelView", () => {
 
   test("toggle, rinomina (limite 32 e errore server), riordino e debounce (due modifiche → una compile)", async () => {
     const curePuts: Array<{ expectedVersion?: number; operazioni: unknown[] }> = [];
+    const toggleCalls: Array<{ id: string; attivo: boolean }> = [];
+    const orderCalls: Array<{ ids: string[] }> = [];
+    let activeIds = ["yaca_r_1_movie", "yaca_r_2_movie"];
     let compileCount = 0;
     let cureVersion = 2;
     let currentOps: unknown[] = [
@@ -816,6 +889,25 @@ describe("FilmPanelView", () => {
         card: [],
       },
     ];
+
+    const makeExplore = () => ({
+      profiloId: "p1",
+      tipo: "generale",
+      configVersion: "v2",
+      attivi: activeIds,
+      gruppi: {
+        suggerimenti: rowsData.map((r) => ({
+          id: r.catalog_id,
+          nome: r.nome,
+          tipo: "film",
+          media: "movie",
+          stremioType: "movie",
+          fonte: "grafo",
+          attivo: activeIds.includes(r.catalog_id),
+          ordine: activeIds.includes(r.catalog_id) ? activeIds.indexOf(r.catalog_id) : null,
+        })),
+      },
+    });
 
     // Intercetta solo il timer di debounce della compilazione così i microtask/flush restano reali.
     const realSetTimeout = globalThis.setTimeout;
@@ -885,6 +977,37 @@ describe("FilmPanelView", () => {
             troncato: false,
           });
         }
+        if (url.startsWith("/api/film/esplora/attiva?") && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { id: string; attivo: boolean };
+          toggleCalls.push(body);
+          activeIds = body.attivo
+            ? [...activeIds.filter((id) => id !== body.id), body.id]
+            : activeIds.filter((id) => id !== body.id);
+          return json({
+            profiloId: "p1",
+            tipo: "generale",
+            id: body.id,
+            attivo: body.attivo,
+            attivi: activeIds,
+            configVersion: "v3",
+            manifestChanged: true,
+          });
+        }
+        if (url.startsWith("/api/film/esplora/ordine?") && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as { ids: string[] };
+          orderCalls.push(body);
+          activeIds = body.ids;
+          return json({
+            profiloId: "p1",
+            tipo: "generale",
+            attivi: activeIds,
+            configVersion: "v4",
+            manifestChanged: true,
+          });
+        }
+        if (url.startsWith("/api/film/esplora?")) {
+          return json(makeExplore());
+        }
         if (url.startsWith("/api/film/cure?") && method === "GET") {
           return json({
             versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
@@ -926,13 +1049,6 @@ describe("FilmPanelView", () => {
             righe: [],
           });
         }
-        if (url.startsWith("/api/film/istantanee?")) {
-          return json({
-            versioni: { artefatto: "a1", ricetta: "r1", istantanea: "ist_1" },
-            profileId: "p1",
-            istantanee: [],
-          });
-        }
         return json({}, 404);
       }) as unknown as typeof fetch;
 
@@ -941,37 +1057,48 @@ describe("FilmPanelView", () => {
       );
       await flush(80);
 
-      // 1) Toggle spegne r_1 (conserva riga.aggiungi)
-      const toggleBtn = container.querySelector(
-        '[data-row-id="r_1"] button[role="switch"]',
-      ) as HTMLButtonElement;
-      expect(toggleBtn.getAttribute("aria-checked")).toBe("true");
-      act(() => toggleBtn.click());
-      await flush(40);
-      expect(
-        container.querySelector('[data-row-id="r_1"]')?.getAttribute("data-row-state"),
-      ).toBe("spenta");
-
-      // 2) Subito dopo, apre il menu ⋯ di r_2 e clicca «Sposta su» → riordina e resetta il debounce!
+      // 1) Riordino dal menu ⋯ di r_2 («Sposta su») → chiama POST /api/film/esplora/ordine con la lista completa
       const moveMenu = await openRowMenu(container, "Thriller");
       clickMenuItem(moveMenu, "Sposta su");
       await flush(60);
 
-      // Due PUT serializzate con expectedVersion incrementale (2 poi 3)
-      expect(curePuts).toHaveLength(2);
+      expect(orderCalls).toEqual([{ ids: ["yaca_r_2_movie", "yaca_r_1_movie"] }]);
+      expect(
+        [...container.querySelectorAll("[data-row-id]")].map((el) =>
+          el.getAttribute("data-row-id"),
+        ),
+      ).toEqual(["r_2", "r_1"]);
+
+      // 2) Rinomina inline dal menu ⋯ di r_1: >32 caratteri rifiutato lato client, errore server, poi successo (resetta debounce!)
+      const renameMenu = await openRowMenu(container, "Sci-fi");
+      clickMenuItem(renameMenu, "Rinomina");
+      await flush(20);
+
+      const nameInput = container.querySelector(
+        'input[aria-label="Nuovo nome riga"]',
+      ) as HTMLInputElement;
+      act(() => setInputValue(nameInput, "x".repeat(33)));
+      const saveBtn = findButton(container, "Salva")!;
+      act(() => saveBtn.click());
+      await flush(20);
+      expect(container.textContent).toContain("non può superare i 32 caratteri");
+      expect(curePuts).toHaveLength(0);
+
+      serverRenameError = "Nome rifiutato dal server";
+      act(() => setInputValue(nameInput, "Sci-fi notte"));
+      act(() => saveBtn.click());
+      await flush(60);
+      expect(container.textContent).toContain("Nome rifiutato dal server");
+
+      serverRenameError = null;
+      act(() => saveBtn.click());
+      await flush(60);
+      expect(curePuts).toHaveLength(1);
       expect(curePuts[0]).toEqual({
         expectedVersion: 2,
         operazioni: [
           { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
-          { op: "riga.stato", rowId: "r_1", acceso: false },
-        ],
-      });
-      expect(curePuts[1]).toEqual({
-        expectedVersion: 3,
-        operazioni: [
-          { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
-          { op: "riga.stato", rowId: "r_1", acceso: false },
-          { op: "riga.ordina", ids: ["r_2", "r_1"] },
+          { op: "riga.rinomina", rowId: "r_1", nome: "Sci-fi notte" },
         ],
       });
 
@@ -992,40 +1119,15 @@ describe("FilmPanelView", () => {
       expect(compileCount).toBe(1);
       expect(container.textContent).toContain("Compilazione completata");
 
-      // 3) Rinomina inline dal menu ⋯: >32 caratteri rifiutato lato client, poi errore server mostrato, poi successo
-      const renameMenu = await openRowMenu(container, "Sci-fi");
-      clickMenuItem(renameMenu, "Rinomina");
-      await flush(20);
-
-      const nameInput = container.querySelector(
-        'input[aria-label="Nuovo nome riga"]',
-      ) as HTMLInputElement;
-      act(() => setInputValue(nameInput, "x".repeat(33)));
-      const saveBtn = findButton(container, "Salva")!;
-      act(() => saveBtn.click());
-      await flush(20);
-      expect(container.textContent).toContain("non può superare i 32 caratteri");
-      expect(curePuts).toHaveLength(2);
-
-      serverRenameError = "Nome rifiutato dal server";
-      act(() => setInputValue(nameInput, "Sci-fi notte"));
-      act(() => saveBtn.click());
+      // 3) Toggle spegne r_1 via /api/film/esplora/attiva (sparisce da Home e resta disponibile in Esplora)
+      const toggleBtn = container.querySelector(
+        '[data-row-id="r_1"] button[role="switch"]',
+      ) as HTMLButtonElement;
+      expect(toggleBtn.getAttribute("aria-checked")).toBe("true");
+      act(() => toggleBtn.click());
       await flush(60);
-      expect(container.textContent).toContain("Nome rifiutato dal server");
-
-      serverRenameError = null;
-      act(() => saveBtn.click());
-      await flush(60);
-      expect(curePuts).toHaveLength(3);
-      expect(curePuts[2]).toEqual({
-        expectedVersion: 4,
-        operazioni: [
-          { op: "riga.aggiungi", rowId: "r_1", nome: "Sci-fi", semi: [603] },
-          { op: "riga.stato", rowId: "r_1", acceso: false },
-          { op: "riga.ordina", ids: ["r_2", "r_1"] },
-          { op: "riga.rinomina", rowId: "r_1", nome: "Sci-fi notte" },
-        ],
-      });
+      expect(toggleCalls).toEqual([{ id: "yaca_r_1_movie", attivo: false }]);
+      expect(container.querySelector('[data-row-id="r_1"]')).toBeNull();
     } finally {
       globalThis.setTimeout = realSetTimeout;
       globalThis.clearTimeout = realClearTimeout;
@@ -1109,6 +1211,28 @@ describe("FilmPanelView", () => {
             troncato: false,
           });
         }
+        if (url.startsWith("/api/film/esplora?")) {
+          return json({
+            profiloId: "p1",
+            tipo: "generale",
+            configVersion: "v1",
+            attivi: ["yaca_r_1_movie"],
+            gruppi: {
+              suggerimenti: [
+                {
+                  id: "yaca_r_1_movie",
+                  nome: "Viva precedente",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "grafo",
+                  attivo: true,
+                  ordine: 0,
+                },
+              ],
+            },
+          });
+        }
         if (url.startsWith("/api/film/cure?") && method === "GET") {
           cureGetCount++;
           return json({
@@ -1162,11 +1286,19 @@ describe("FilmPanelView", () => {
       );
       await flush(80);
 
-      const toggle = container.querySelector(
-        '[data-row-id="r_1"] button[role="switch"]',
-      ) as HTMLButtonElement;
-      act(() => toggle.click());
-      await flush(60);
+      const triggerRenameSave = async (nextName: string) => {
+        const menu = await openRowMenu(container, "Viva precedente");
+        clickMenuItem(menu, "Rinomina");
+        await flush(20);
+        const input = container.querySelector(
+          'input[aria-label="Nuovo nome riga"]',
+        ) as HTMLInputElement;
+        act(() => setInputValue(input, nextName));
+        act(() => findButton(container, "Salva")!.click());
+        await flush(60);
+      };
+
+      await triggerRenameSave("Viva uno");
 
       // Motore giù (503): errore visibile, viva precedente intatta
       await act(async () => {
@@ -1183,8 +1315,7 @@ describe("FilmPanelView", () => {
 
       // 409 compilazione_in_corso: messaggio calmo senza rompere la UI
       compileMode = "409";
-      act(() => toggle.click());
-      await flush(60);
+      await triggerRenameSave("Viva due");
       await act(async () => {
         timers.pop()?.();
         await Promise.resolve();
@@ -1195,7 +1326,7 @@ describe("FilmPanelView", () => {
       // 409 conflitto_versione su PUT /cure: ricarica cura e mostra avviso
       putMode = "conflict";
       const prevCureGets = cureGetCount;
-      act(() => toggle.click());
+      await triggerRenameSave("Viva tre");
       await flush(80);
       expect(container.textContent).toContain("modificata altrove");
       expect(cureGetCount > prevCureGets).toBe(true);
@@ -1254,6 +1385,28 @@ describe("FilmPanelView", () => {
           ],
           totaleRighe: 1,
           troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          configVersion: "v1",
+          attivi: ["cat_1"],
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "cat_1",
+                nome: "Home attuale",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 0,
+              },
+            ],
+          },
         });
       }
       if (url.startsWith("/api/film/cure?")) {
@@ -1438,12 +1591,16 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     return tab;
   }
 
-  test("tab per gruppo con conteggi, cambio gruppo, vuoto onesto e nessun chip Origine", async () => {
+  test("tab per gruppo con conteggi dei soli non attivi, cambio gruppo, vuoto onesto e nessun chip Origine", async () => {
     installAutoIntersectionObserver();
     const exploreData = {
       profiloId: "p1",
       tipo: "bambini",
       configVersion: "v3",
+      attivi: ["yaca_r_1_movie"],
+      fissi: [
+        { id: "yaca_search_standard", type: "movie", nome: "YACA: Ricerca" },
+      ],
       gruppi: {
         suggerimenti: [
           {
@@ -1457,6 +1614,17 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
             ordine: 0,
             nomeFonte: "co_occ",
           },
+          {
+            id: "yaca_r_2_movie",
+            nome: "Storie della buonanotte",
+            tipo: "bambini",
+            media: "movie",
+            stremioType: "movie",
+            fonte: "grafo",
+            attivo: false,
+            ordine: null,
+            nomeFonte: "co_occ",
+          },
         ],
         watchlist: [],
         creazioni: [],
@@ -1464,6 +1632,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
           {
             id: "yaca_preset_classici",
             nome: "Classici",
+            descrizione: "Film senza tempo per tutta la famiglia",
             tipo: "film",
             media: "movie",
             stremioType: "movie",
@@ -1492,6 +1661,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     const groupTabs = [...panel.querySelectorAll('[role="tab"]')].map((el) =>
       el.textContent?.replace(/\s+/g, " ").trim(),
     );
+    // Conteggi dei SOLI non attivi (yaca_r_1_movie attivo è escluso da Esplora)
     expect(groupTabs).toEqual([
       "Suggerimenti1",
       "Watchlist0",
@@ -1499,11 +1669,14 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
       "Tutti1",
     ]);
 
-    // Prima tab non vuota (Suggerimenti) attiva: niente chip Origine / Attivo / Spento / Grafo
-    expect(panel.textContent).toContain("Avventure del sabato");
+    // Attivi esclusi, fissi esclusi, nessun chip Origine / Grafo
+    expect(panel.textContent).not.toContain("Avventure del sabato");
+    expect(panel.textContent).not.toContain("yaca_search_standard");
+    expect(panel.textContent).toContain("Storie della buonanotte");
     expect(panel.textContent).not.toContain("Origine:");
     expect(panel.textContent).not.toContain("co_occ");
     expect(panel.textContent).not.toContain("Grafo");
+    expect(panel.textContent).not.toContain("#1");
 
     // Passando a un gruppo vuoto mostra lo stato vuoto onesto
     act(() => findGroupTab(container, "Watchlist").click());
@@ -1511,22 +1684,24 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(panel.querySelector('[data-testid="film-explore-group-empty"]')).not.toBeNull();
     expect(panel.textContent).toContain("Nessun catalogo in Watchlist");
 
-    // Passando a Tutti mostra Classici; spento = niente frecce di riordino
+    // Passando a Tutti mostra Classici con descrizione, senza frecce di riordino
     act(() => findGroupTab(container, "Tutti").click());
     await flush(40);
     const inactiveCard = panel.querySelector('[data-explore-id="yaca_preset_classici"]')!;
     expect(inactiveCard.textContent).toContain("Classici");
+    expect(inactiveCard.textContent).toContain("Film senza tempo per tutta la famiglia");
     expect(inactiveCard.textContent).toContain("film");
     expect(inactiveCard.querySelector('button[aria-label*="in su"]')).toBeNull();
     expect(inactiveCard.querySelector('button[aria-label*="in giù"]')).toBeNull();
   });
 
-  test("ricerca (nome e id) e filtri (solo attivi, tipo) con stato leggibile", async () => {
+  test("ricerca (nome, id e descrizione) e filtro tipo senza filtro «Solo attivi»", async () => {
     installAutoIntersectionObserver();
     const exploreData = {
       profiloId: "p1",
       tipo: "generale",
       configVersion: "v2",
+      attivi: [],
       gruppi: {
         tutti: [
           {
@@ -1536,12 +1711,13 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
             media: "movie",
             stremioType: "movie",
             fonte: "preset",
-            attivo: true,
-            ordine: 0,
+            attivo: false,
+            ordine: null,
           },
           {
             id: "yaca_preset_scifi_ser",
             nome: "Viaggi spaziali",
+            descrizione: "Odissee interstellari selezionate",
             tipo: "serie",
             media: "series",
             stremioType: "series",
@@ -1556,8 +1732,8 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
             media: "series",
             stremioType: "anime",
             fonte: "preset",
-            attivo: true,
-            ordine: 1,
+            attivo: false,
+            ordine: null,
           },
         ],
       },
@@ -1596,22 +1772,22 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     await flush(30);
     expect(panel.querySelectorAll("[data-explore-id]").length).toBe(3);
 
-    // Apre FilterSheet: attiva "Solo attivi" e tipo "anime"
+    // Apre FilterSheet: NON deve esistere "Solo attivi"; filtra solo per tipo "anime"
     const filtersBtn = findButton(panel, "Filtri")!;
     act(() => filtersBtn.click());
     await flush(40);
     const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog).not.toBeNull();
+    expect(dialog.textContent).not.toContain("Solo attivi");
     act(() => {
-      findButton(dialog, "Solo attivi")!.click();
       findButton(dialog, "anime")!.click();
     });
     await flush(20);
     act(() => findButton(dialog, "Applica")!.click());
     await flush(40);
 
-    // Badge conteggio filtri attivi = 2
-    expect(filtersBtn.textContent).toContain("2");
+    // Badge conteggio filtri attivi = 1
+    expect(filtersBtn.textContent).toContain("1");
     expect(
       [...panel.querySelectorAll("[data-explore-id]")].map((el) =>
         el.getAttribute("data-explore-id"),
@@ -1627,7 +1803,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(panel.querySelectorAll("[data-explore-id]").length).toBe(3);
   });
 
-  test("toggle chiama attiva e compile con debounce; riordino invia la permutazione esatta", async () => {
+  test("attivare da Esplora sposta in coda in Home; riordino in Home invia la permutazione esatta", async () => {
     installAutoIntersectionObserver();
     let activeIds = ["wl_movie", "yaca_r_1_movie"];
     const toggleCalls: Array<{ id: string; attivo: boolean }> = [];
@@ -1638,6 +1814,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
       profiloId: "p1",
       tipo: "generale",
       configVersion: "v4",
+      attivi: activeIds,
       gruppi: {
         suggerimenti: [
           {
@@ -1743,11 +1920,11 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     openEsplora(container);
     await flush(60);
 
-    // Vai alla tab Tutti dove sta Noir
-    act(() => findGroupTab(container, "Tutti").click());
-    await flush(40);
+    // In Esplora c'è solo Noir (non attivo)
+    expect(container.querySelector('[data-explore-id="yaca_preset_noir"]')).not.toBeNull();
+    expect(container.querySelector('[data-explore-id="wl_movie"]')).toBeNull();
 
-    // Attiva Noir
+    // Attiva Noir → sparisce da Esplora
     const noirToggle = container.querySelector(
       'button[role="switch"][aria-label*="Noir"]',
     ) as HTMLButtonElement;
@@ -1757,23 +1934,44 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(toggleCalls).toEqual([{ id: "yaca_preset_noir", attivo: true }]);
     expect(compileCalls).toBe(0);
     expect(container.textContent).toContain("compilazione automatica tra poco");
-    expect(
-      container.querySelector('[data-explore-id="yaca_preset_noir"]')?.getAttribute("data-explore-active"),
-    ).toBe("true");
+    expect(container.querySelector('[data-explore-id="yaca_preset_noir"]')).toBeNull();
+    expect(container.querySelector('[data-testid="film-explore-empty"]')).not.toBeNull();
 
-    // Sposta Noir in su (da #3 a #2): permutazione esatta di tutti gli attivi
-    const noirUp = container.querySelector(
-      'button[aria-label=\'Sposta catalogo "Noir" in su\']',
+    // Torna in Home: Noir è in coda (#3) e può essere spostato in su
+    const homeTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Home"),
     ) as HTMLButtonElement;
-    act(() => noirUp.click());
+    act(() => homeTab.click());
+    await flush(60);
+
+    expect(
+      [...container.querySelectorAll("[data-catalog-id]")].map((el) =>
+        el.getAttribute("data-catalog-id"),
+      ),
+    ).toEqual(["wl_movie", "yaca_r_1_movie", "yaca_preset_noir"]);
+
+    const noirMenuTrigger = container.querySelector(
+      'button[aria-label=\'Azioni catalogo "Noir"\']',
+    ) as HTMLButtonElement;
+    act(() => {
+      noirMenuTrigger.focus();
+      noirMenuTrigger.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await flush(40);
+    const noirMenu = document.body.querySelector('[role="menu"]') as HTMLElement;
+    clickMenuItem(noirMenu, "Sposta su");
     await flush(60);
 
     expect(orderCalls).toEqual([
       { ids: ["wl_movie", "yaca_preset_noir", "yaca_r_1_movie"] },
     ]);
     expect(
-      container.querySelector('[data-explore-id="yaca_preset_noir"]')?.getAttribute("data-explore-order"),
-    ).toBe("1");
+      [...container.querySelectorAll("[data-catalog-id]")].map((el) =>
+        el.getAttribute("data-catalog-id"),
+      ),
+    ).toEqual(["wl_movie", "yaca_preset_noir", "yaca_r_1_movie"]);
 
     // Dopo il debounce parte una sola compilazione
     await waitFor(() => compileCalls === 1, COMPILE_DEBOUNCE_MS + 1000);
@@ -1797,6 +1995,7 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
       profiloId: "p1",
       tipo: "anime",
       configVersion: "v3",
+      attivi: [],
       gruppi: {
         watchlist: [
           {
@@ -1806,8 +2005,8 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
             media: null,
             stremioType: "anime",
             fonte: "watchlist",
-            attivo: true,
-            ordine: 0,
+            attivo: false,
+            ordine: null,
           },
           {
             id: "wl_series",
@@ -2450,7 +2649,7 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
       }
       if (url.startsWith("/api/film/esplora?")) {
         exploreCalls += 1;
-        return json({ profileId: "p1", gruppi: [], configVersion: "v1" });
+        return json({ profiloId: "p1", tipo: "generale", gruppi: {}, attivi: [], configVersion: "v1" });
       }
       return json({}, 404);
     }) as unknown as typeof fetch;
@@ -2480,14 +2679,13 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
       "Esplora",
       "Impostazioni",
     ]);
-    // Query Esplora non parte finché il tab non è attivo.
-    expect(exploreCalls).toBe(0);
+    // In v9 anche Home legge `/api/film/esplora` per mostrare tutti i cataloghi attivi in ordine.
+    expect(exploreCalls >= 1).toBe(true);
 
-    // Cambio profilo aperto in Home sopravvive? Verifica cambio tab pulito verso Esplora/Impostazioni/Home.
+    // Cambio tab pulito verso Esplora/Impostazioni/Home.
     act(() => tabs[1]!.click());
     await flush(60);
     expect(container.querySelector("#film-panel-esplora")).not.toBeNull();
-    expect(exploreCalls).toBe(1);
 
     act(() => tabs[2]!.click());
     await flush(40);
@@ -2496,12 +2694,11 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     expect(settingsPanel!.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
     expect(settingsPanel!.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
 
-    // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili senza refetch Esplora.
+    // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili.
     act(() => tabs[0]!.click());
     await flush(40);
     expect(container.querySelector("#film-panel-home")).not.toBeNull();
     expect(container.querySelector('[data-testid="film-profile-selector"]')).not.toBeNull();
-    expect(exploreCalls).toBe(1);
   });
 });
 
@@ -2567,6 +2764,9 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
       }
       if (url.startsWith("/api/film/cure?")) {
         return json({ profileId: activeProfileId, versione: 1, operazioni: [], aggiornataIl: null });
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json({ profiloId: activeProfileId, tipo: "generale", gruppi: {}, attivi: [], configVersion: "v1" });
       }
       if (url.startsWith("/api/film/istantanee?")) {
         return json({ profileId: activeProfileId, istantanee: [] });
@@ -2648,12 +2848,12 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
           troncato: false,
           righe: [
             {
-              rowId: "r_off",
-              catalog_id: "yaca_r_off_movie",
-              nome: "Riga spenta",
+              rowId: "r_on",
+              catalog_id: "yaca_r_on_movie",
+              nome: "Riga attiva",
               ordine: 1,
               origine: "motore",
-              stato: "spenta",
+              stato: "accesa",
               medium: "movie",
               semi: [],
               cardSorgente: "anteprima",
@@ -2667,6 +2867,28 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
               ],
             },
           ],
+        });
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          configVersion: "v1",
+          attivi: ["yaca_r_on_movie"],
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "yaca_r_on_movie",
+                nome: "Riga attiva",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 0,
+              },
+            ],
+          },
         });
       }
       if (url.startsWith("/api/film/cure?")) {
@@ -2689,16 +2911,17 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
 
     // Tap target ≥44px sul trigger ⋯ e niente chip Accesa/Motore
     const menuTrigger = container.querySelector(
-      'button[aria-label=\'Azioni riga "Riga spenta"\']',
+      'button[aria-label=\'Azioni riga "Riga attiva"\']',
     ) as HTMLButtonElement;
     expect(menuTrigger).not.toBeNull();
     expect(menuTrigger.className).toContain("min-h-[44px]");
     expect(menuTrigger.className).toContain("min-w-[44px]");
+    expect(container.textContent).not.toContain("Motore");
+    expect(container.textContent).not.toContain("Accesa");
 
-    // Poster: solo titolo, niente anno; riga spenta con opacity-55
+    // Poster: solo titolo, niente anno
     expect(container.textContent).toContain("Inception");
     expect(container.textContent).not.toContain("2010");
-    expect(container.querySelector('[data-row-id="r_off"]')?.innerHTML).toContain("opacity-55");
 
     // Smonta e rimonta con errore compilazione e segnali nuovi → avvisi eccezionali visibili
     act(() => radice?.unmount());
@@ -3036,6 +3259,28 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
           ],
         });
       }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          configVersion: "v1",
+          attivi: ["yaca_accesa"],
+          gruppi: {
+            suggerimenti: [
+              {
+                id: "yaca_accesa",
+                nome: "Sci-fi",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "grafo",
+                attivo: true,
+                ordine: 0,
+              },
+            ],
+          },
+        });
+      }
       if (url.startsWith("/api/film/cure?")) {
         return json({
           versioni: { artefatto: "a1", ricetta: "r1" },
@@ -3053,12 +3298,557 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     );
     await flush(60);
 
+    // Home v9 mostra solo i cataloghi attivi: le righe spente restano fuori dalla Home.
     expect(container.querySelector('img[alt="Matrix"]')).not.toBeNull();
-    expect(container.textContent).toContain("Riga spenta: titoli senza poster");
-    expect(container.textContent).toContain("Inception");
-    expect(container.textContent).toContain("Riga spenta: anteprima non disponibile.");
-    expect(container.textContent).not.toContain("Anteprima non disponibile:");
+    expect(container.textContent).not.toContain("Noir spenta");
+    expect(container.textContent).not.toContain("Western spenta");
     expect(container.textContent).not.toContain("Catalogo sconosciuto");
+  });
+});
+
+describe("FilmPanelView — Home attivi & Esplora non attivi (v9)", () => {
+  test("Home mostra watchlist, preset (A24), righe e creazioni attive in ordine manifest; esclude fissi e nascoste", async () => {
+    const prevIO = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      constructor(private cb: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+
+    const previewCalls: Array<{ id: string; type: string }> = [];
+    const orderCalls: Array<{ ids: string[] }> = [];
+    let activeIds = [
+      "yaca_watchlist_movies",
+      "yaca_preset_a24",
+      "yaca_r_1_movie",
+      "creazione_weekend",
+    ];
+
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.toString();
+        const method = init?.method ?? "GET";
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+
+        if (url.startsWith("/api/film/status?")) {
+          return json({
+            connected: true,
+            status: "ok",
+            profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+            baseUrl: "https://yaca.test",
+          });
+        }
+        if (url.startsWith("/api/film/profili?")) {
+          return json({
+            profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+            activeProfileId: "p1",
+          });
+        }
+        if (url.startsWith("/api/film/state?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1" },
+            profilo: { id: "p1", nome: "Principale", tipo: "generale", attivo: true },
+            semi: { totale: 5, loved: 3, liked: 2, watched: 0, libreria: 0 },
+            righe: [],
+            cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+            compilata: { il: "2026-12-26T08:00:00.000Z", durataMs: 400, esito: "ok" },
+            segnaliDopo: 0,
+          });
+        }
+        if (url.startsWith("/api/film/rows?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1" },
+            totaleRighe: 2,
+            troncato: false,
+            righe: [
+              {
+                rowId: "r_1",
+                catalog_id: "yaca_r_1_movie",
+                nome: "Sci-fi d'autore",
+                ordine: 1,
+                origine: "motore",
+                stato: "accesa",
+                medium: "movie",
+                semi: [603],
+                cardSorgente: "anteprima",
+                card: [
+                  {
+                    id: "tt0133093",
+                    titolo: "Matrix",
+                    anno: "1999",
+                    poster: "https://yaca.test/posters/matrix.jpg",
+                    type: "movie",
+                  },
+                ],
+              },
+              {
+                rowId: "r_hidden",
+                catalog_id: "yaca_r_hidden_movie",
+                nome: "Riga nascosta segreta",
+                ordine: 2,
+                origine: "motore",
+                stato: "spenta",
+                nascosta: true,
+                medium: "movie",
+                semi: [],
+                cardSorgente: "vuota",
+                card: [],
+              },
+            ],
+          });
+        }
+        if (url.startsWith("/api/film/cure?")) {
+          return json({
+            versioni: { artefatto: "a1", ricetta: "r1" },
+            profileId: "p1",
+            versione: 1,
+            operazioni: [],
+            aggiornataIl: null,
+          });
+        }
+        if (url.startsWith("/api/film/esplora/ordine?") && method === "POST") {
+          orderCalls.push(body as { ids: string[] });
+          activeIds = (body as { ids: string[] }).ids;
+          return json({
+            profiloId: "p1",
+            tipo: "generale",
+            attivi: activeIds,
+            configVersion: "v2",
+            manifestChanged: true,
+          });
+        }
+        if (url.startsWith("/api/film/esplora?")) {
+          return json({
+            profiloId: "p1",
+            tipo: "generale",
+            configVersion: "v1",
+            // Include anche un fisso e una nascosta per verificare che vengano esclusi difensivamente.
+            attivi: [
+              "yaca_search_standard",
+              ...activeIds,
+              "yaca_r_hidden_movie",
+            ],
+            fissi: [
+              { id: "yaca_search_standard", type: "movie", nome: "YACA: Ricerca" },
+              { id: "yaca_search_standard", type: "series", nome: "YACA: Ricerca" },
+            ],
+            gruppi: {
+              suggerimenti: [
+                {
+                  id: "yaca_r_1_movie",
+                  nome: "Sci-fi d'autore",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "grafo",
+                  attivo: activeIds.includes("yaca_r_1_movie"),
+                  ordine: activeIds.indexOf("yaca_r_1_movie"),
+                },
+                {
+                  id: "yaca_r_hidden_movie",
+                  nome: "Riga nascosta segreta",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "grafo",
+                  attivo: false,
+                  ordine: null,
+                },
+                {
+                  id: "yaca_r_off_movie",
+                  nome: "Thriller notturno",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "grafo",
+                  attivo: false,
+                  ordine: null,
+                },
+              ],
+              watchlist: [
+                {
+                  id: "yaca_watchlist_movies",
+                  nome: "Watchlist Film",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "watchlist",
+                  attivo: activeIds.includes("yaca_watchlist_movies"),
+                  ordine: activeIds.indexOf("yaca_watchlist_movies"),
+                },
+              ],
+              creazioni: [
+                {
+                  id: "creazione_weekend",
+                  nome: "Weekend di pioggia",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "creazione",
+                  attivo: activeIds.includes("creazione_weekend"),
+                  ordine: activeIds.indexOf("creazione_weekend"),
+                },
+              ],
+              tutti: [
+                {
+                  id: "yaca_preset_a24",
+                  nome: "A24",
+                  descrizione: "Cinema indipendente A24",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "preset",
+                  attivo: activeIds.includes("yaca_preset_a24"),
+                  ordine: activeIds.indexOf("yaca_preset_a24"),
+                },
+                {
+                  id: "yaca_preset_horror",
+                  nome: "Horror d'autore",
+                  tipo: "film",
+                  media: "movie",
+                  stremioType: "movie",
+                  fonte: "preset",
+                  attivo: false,
+                  ordine: null,
+                },
+              ],
+            },
+          });
+        }
+        if (url.startsWith("/api/film/anteprima?") && method === "POST") {
+          const payload = body as { id: string; type: string };
+          previewCalls.push(payload);
+          return json({
+            id: payload.id,
+            name: payload.id,
+            type: payload.type,
+            cards: [
+              {
+                id: `${payload.id}_1`,
+                titolo: payload.id === "yaca_preset_a24" ? "Past Lives" : "Titolo",
+                anno: "2023",
+                poster: "https://yaca.test/posters/past-lives.jpg",
+                type: "movie",
+              },
+            ],
+            diagnosi: { candidati: 1, entrati: 1, tagliati: {} },
+            total: 1,
+          });
+        }
+        return json({}, 404);
+      }) as unknown as typeof fetch;
+
+      const container = monta(
+        <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+      );
+      await flush(80);
+
+      // Home contiene watchlist, A24, riga motore e creazione nell'ordine esatto del manifest.
+      const homeIds = [...container.querySelectorAll("[data-catalog-id]")].map((el) =>
+        el.getAttribute("data-catalog-id"),
+      );
+      expect(homeIds).toEqual([
+        "yaca_watchlist_movies",
+        "yaca_preset_a24",
+        "yaca_r_1_movie",
+        "creazione_weekend",
+      ]);
+
+      // Fissi e righe nascoste esclusi da Home
+      expect(container.textContent).not.toContain("YACA: Ricerca");
+      expect(container.textContent).not.toContain("Riga nascosta segreta");
+
+      // Anteprima poster lazy caricata per i cataloghi non-riga (incluso A24), non per la riga idratata
+      expect(container.textContent).toContain("Past Lives");
+      expect(container.textContent).toContain("Cinema indipendente A24");
+      expect(container.textContent).toContain("Matrix");
+      expect(previewCalls.map((c) => c.id).sort()).toEqual([
+        "creazione_weekend",
+        "yaca_preset_a24",
+        "yaca_watchlist_movies",
+      ]);
+
+      // Sposta A24 in su (sopra watchlist) → invia permutazione completa (senza fissi né nascoste)
+      const a24MenuBtn = container.querySelector(
+        'button[aria-label=\'Azioni catalogo "A24"\']',
+      ) as HTMLButtonElement;
+      act(() => {
+        a24MenuBtn.focus();
+        a24MenuBtn.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        );
+      });
+      await flush(40);
+      const a24Menu = document.body.querySelector('[role="menu"]') as HTMLElement;
+      clickMenuItem(a24Menu, "Sposta su");
+      await flush(60);
+
+      // Sposta A24 in su (sopra watchlist): permuta i due elementi e preserva eventuali id
+      // non renderizzati ancora presenti in `attivi` per evitare `400 ordine_incompleto` su YACA.
+      expect(orderCalls).toEqual([
+        {
+          ids: [
+            "yaca_preset_a24",
+            "yaca_watchlist_movies",
+            "yaca_r_1_movie",
+            "creazione_weekend",
+            "yaca_r_hidden_movie",
+          ],
+        },
+      ]);
+
+      // Esplora mostra SOLO i non attivi, esclusi fissi e nascoste
+      const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+        el.textContent?.includes("Esplora"),
+      ) as HTMLButtonElement;
+      act(() => esploraTab.click());
+      await flush(60);
+
+      const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+      const groupTabs = [...panel.querySelectorAll('[role="tab"]')].map((el) =>
+        el.textContent?.replace(/\s+/g, " ").trim(),
+      );
+      expect(groupTabs).toEqual([
+        "Suggerimenti1",
+        "Watchlist0",
+        "Le mie creazioni0",
+        "Tutti1",
+      ]);
+      expect(panel.textContent).toContain("Thriller notturno");
+      expect(panel.textContent).not.toContain("Riga nascosta segreta");
+      expect(panel.textContent).not.toContain("A24");
+      expect(panel.textContent).not.toContain("Watchlist Film");
+      expect(panel.textContent).not.toContain("YACA: Ricerca");
+    } finally {
+      globalThis.IntersectionObserver = prevIO;
+    }
+  });
+
+  test("toggle Home↔Esplora coerente per riga e non-riga + Nascondi riga motore + empty state Home", async () => {
+    const toggleCalls: Array<{ id: string; attivo: boolean }> = [];
+    const curePuts: Array<{ operazioni: unknown[] }> = [];
+    let activeIds = ["yaca_r_1_movie", "yaca_preset_a24"];
+    let rowHidden = false;
+    let exploreGetCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p1", nome: "Principale", tipo: "generale", attivo: true },
+          semi: { totale: 1, loved: 1, liked: 0, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+          compilata: { il: "2026-12-26T08:00:00.000Z", durataMs: 400, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          totaleRighe: rowHidden ? 0 : 1,
+          troncato: false,
+          righe: rowHidden
+            ? []
+            : [
+                {
+                  rowId: "r_1",
+                  catalog_id: "yaca_r_1_movie",
+                  nome: "Sci-fi",
+                  ordine: 1,
+                  origine: "motore",
+                  stato: "accesa",
+                  medium: "movie",
+                  semi: [603],
+                  cardSorgente: "anteprima",
+                  card: [],
+                },
+              ],
+        });
+      }
+      if (url.startsWith("/api/film/cure?") && method === "GET") {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 1,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/cure?") && method === "PUT") {
+        curePuts.push(body as { operazioni: unknown[] });
+        rowHidden = true;
+        activeIds = activeIds.filter((id) => id !== "yaca_r_1_movie");
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 2,
+          operazioni: (body as { operazioni: unknown[] }).operazioni,
+          aggiornataIl: "2026-12-26T08:05:00.000Z",
+        });
+      }
+      if (url.startsWith("/api/film/esplora/attiva?") && method === "POST") {
+        const payload = body as { id: string; attivo: boolean };
+        toggleCalls.push(payload);
+        activeIds = payload.attivo
+          ? [...activeIds.filter((id) => id !== payload.id), payload.id]
+          : activeIds.filter((id) => id !== payload.id);
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          id: payload.id,
+          attivo: payload.attivo,
+          attivi: activeIds,
+          configVersion: "v2",
+          manifestChanged: true,
+        });
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        exploreGetCount += 1;
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          configVersion: "v1",
+          attivi: activeIds,
+          gruppi: {
+            suggerimenti: rowHidden
+              ? []
+              : [
+                  {
+                    id: "yaca_r_1_movie",
+                    nome: "Sci-fi",
+                    tipo: "film",
+                    media: "movie",
+                    stremioType: "movie",
+                    fonte: "grafo",
+                    attivo: activeIds.includes("yaca_r_1_movie"),
+                    ordine: activeIds.includes("yaca_r_1_movie")
+                      ? activeIds.indexOf("yaca_r_1_movie")
+                      : null,
+                  },
+                ],
+            tutti: [
+              {
+                id: "yaca_preset_a24",
+                nome: "A24",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: activeIds.includes("yaca_preset_a24"),
+                ordine: activeIds.includes("yaca_preset_a24")
+                  ? activeIds.indexOf("yaca_preset_a24")
+                  : null,
+              },
+            ],
+          },
+        });
+      }
+      if (url.startsWith("/api/film/anteprima?")) {
+        return json({
+          id: (body as { id: string }).id,
+          name: "Preview",
+          type: "movie",
+          cards: [],
+          diagnosi: { candidati: 0, entrati: 0, tagliati: {} },
+          total: 0,
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(80);
+
+    // 1) Spegne la riga motore da Home via /api/film/esplora/attiva (NON riga.stato)
+    const beforeExplore = exploreGetCount;
+    const rowSwitch = container.querySelector(
+      '[data-catalog-id="yaca_r_1_movie"] button[role="switch"]',
+    ) as HTMLButtonElement;
+    act(() => rowSwitch.click());
+    await flush(60);
+
+    expect(toggleCalls).toEqual([{ id: "yaca_r_1_movie", attivo: false }]);
+    expect(curePuts).toHaveLength(0);
+    expect(container.querySelector('[data-catalog-id="yaca_r_1_movie"]')).toBeNull();
+    expect(exploreGetCount > beforeExplore).toBe(true);
+
+    // 2) Spegne il preset A24 da Home -> Home mostra empty state con CTA «Vai a Esplora»
+    const a24Switch = container.querySelector(
+      '[data-catalog-id="yaca_preset_a24"] button[role="switch"]',
+    ) as HTMLButtonElement;
+    act(() => a24Switch.click());
+    await flush(60);
+
+    expect(toggleCalls).toEqual([
+      { id: "yaca_r_1_movie", attivo: false },
+      { id: "yaca_preset_a24", attivo: false },
+    ]);
+    expect(container.querySelector('[data-testid="film-empty-snapshot"]')).not.toBeNull();
+    expect(container.textContent).toContain("Nessun catalogo attivo");
+
+    // 3) Click su «Vai a Esplora» -> vede sia la riga che A24 tra i non attivi
+    act(() => findButton(container, "Vai a Esplora")!.click());
+    await flush(60);
+    expect(container.querySelector('[data-explore-id="yaca_r_1_movie"]')).not.toBeNull();
+
+    // Riattiva la riga da Esplora -> torna in Home
+    const reactivateRow = container.querySelector(
+      '[data-explore-id="yaca_r_1_movie"] button[role="switch"]',
+    ) as HTMLButtonElement;
+    act(() => reactivateRow.click());
+    await flush(60);
+    expect(container.querySelector('[data-explore-id="yaca_r_1_movie"]')).toBeNull();
+
+    const homeTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Home"),
+    ) as HTMLButtonElement;
+    act(() => homeTab.click());
+    await flush(60);
+    expect(container.querySelector('[data-catalog-id="yaca_r_1_movie"]')).not.toBeNull();
+
+    // 4) Menu ⋯ → «Nascondi» su riga motore invia riga.stato(false) + riga.nascondi(true)
+    const menu = await openRowMenu(container, "Sci-fi");
+    clickMenuItem(menu, "Nascondi");
+    await flush(60);
+
+    expect(curePuts).toHaveLength(1);
+    expect(curePuts[0]?.operazioni).toEqual([
+      { op: "riga.stato", rowId: "r_1", acceso: false },
+      { op: "riga.nascondi", rowId: "r_1", nascosto: true },
+    ]);
+    expect(container.querySelector('[data-catalog-id="yaca_r_1_movie"]')).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowDown, ArrowUp, Check, MoreHorizontal, Pencil, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, EyeOff, MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import { Button, ErrorBanner, IconButton } from "@/core/ui";
 import {
@@ -9,7 +9,8 @@ import {
   DropdownMenuTrigger,
 } from "@/core/ui/shadcn/dropdown-menu";
 import { Switch } from "@/core/ui/shadcn/switch";
-import type { FilmHydratedRowDto } from "./api";
+import type { FilmExploreEntryDto, FilmHydratedRowDto } from "./api";
+import { exploreTypeLabel } from "./CatalogPreview";
 import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "../shared/cureEditing";
 
 export interface RowCardProps {
@@ -17,31 +18,51 @@ export interface RowCardProps {
   isFirst: boolean;
   isLast: boolean;
   canEdit: boolean;
+  /** Permette lo switch di disattivazione via `/esplora/attiva` anche senza cura caricata. */
+  canToggle?: boolean;
+  /** Permette il riordino via `/esplora/ordine` anche senza cura caricata. */
+  canMove?: boolean;
+  /** Posizione globale nella Home (0-based), usata dai test e dall'accessibilità. */
+  orderIndex?: number;
+  /** Metadati Esplora corrispondenti (es. tipo anime/bambini e descrizione). */
+  exploreEntry?: FilmExploreEntryDto;
   disabledReason?: string | null;
   renameError?: string | null;
   onClearRenameError?: () => void;
   onToggle: (rowId: string, nextOn: boolean) => void;
   onRename: (rowId: string, nextName: string) => Promise<boolean>;
   onMove: (rowId: string, direction: "su" | "giu") => void;
+  onHide?: (row: FilmHydratedRowDto) => void;
 }
 
 /**
- * Scheda minimale di una riga della Home YACA (ticket 08):
- * titolo + switch acceso/spento + menu `⋯` (rinomina inline, sposta su/giù).
- * I poster YACA mostrano sotto solo il titolo.
+ * Scheda minimale di una riga attiva nella Home YACA (v9):
+ * titolo + tipo/descrizione + switch (disattiva verso Esplora) + menu `⋯`
+ * (rinomina inline, sposta su/giù, nascondi/rimuovi). I poster mostrano sotto solo il titolo.
  */
 export function RowCard({
   row,
   isFirst,
   isLast,
   canEdit,
+  canToggle = canEdit,
+  canMove = canEdit,
+  orderIndex,
+  exploreEntry,
   renameError = null,
   onClearRenameError,
   onToggle,
   onRename,
   onMove,
+  onHide,
 }: RowCardProps) {
   const isOn = row.stato === "accesa";
+  const typeText = exploreEntry
+    ? exploreTypeLabel(exploreEntry.tipo)
+    : row.medium === "series"
+      ? t("film.exploreTypeSerie")
+      : t("film.exploreTypeFilm");
+  const isEngineRow = row.origine === "motore";
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(row.nome);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -110,6 +131,9 @@ export function RowCard({
   return (
     <article
       data-row-id={row.rowId}
+      data-catalog-id={row.catalog_id ?? undefined}
+      data-catalog-kind="row"
+      data-catalog-order={orderIndex}
       data-row-order={row.ordine}
       data-row-state={row.stato}
       className="space-y-2.5 py-4 first:pt-0 last:pb-0"
@@ -175,15 +199,23 @@ export function RowCard({
               </div>
             </form>
           ) : (
-            <h4
-              className={
-                isOn
-                  ? "min-w-0 flex-1 truncate self-center text-body font-medium text-primary"
-                  : "min-w-0 flex-1 truncate self-center text-body font-medium text-secondary line-through"
-              }
-            >
-              {row.nome}
-            </h4>
+            <div className="min-w-0 flex-1 self-center space-y-0.5">
+              <h4
+                className={
+                  isOn
+                    ? "truncate text-body font-medium text-primary"
+                    : "truncate text-body font-medium text-secondary line-through"
+                }
+              >
+                {row.nome}
+              </h4>
+              <p className="text-micro text-muted">{typeText}</p>
+              {exploreEntry?.descrizione ? (
+                <p className="line-clamp-2 text-micro text-secondary">
+                  {exploreEntry.descrizione}
+                </p>
+              ) : null}
+            </div>
           )}
 
           <div className="flex shrink-0 items-center gap-1">
@@ -194,7 +226,7 @@ export function RowCard({
                   ? t("film.rowToggleOnLabel", { nome: row.nome })
                   : t("film.rowToggleOffLabel", { nome: row.nome })
               }
-              disabled={!canEdit}
+              disabled={!canToggle}
               onCheckedChange={(checked) => onToggle(row.rowId, checked)}
             />
 
@@ -204,7 +236,7 @@ export function RowCard({
                   variant="ghost"
                   size="sm"
                   aria-label={t("film.rowActionsAria", { nome: row.nome })}
-                  disabled={!canEdit}
+                  disabled={!canEdit && !canMove && !onHide}
                   className="tap-target min-h-[44px] min-w-[44px]"
                 >
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -224,19 +256,36 @@ export function RowCard({
                   <span>{t("film.rowActionRename")}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  disabled={!canEdit || isFirst}
+                  disabled={!canMove || isFirst}
                   onSelect={() => onMove(row.rowId, "su")}
                 >
                   <ArrowUp className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                   <span>{t("film.rowActionMoveUp")}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
-                  disabled={!canEdit || isLast}
+                  disabled={!canMove || isLast}
                   onSelect={() => onMove(row.rowId, "giu")}
                 >
                   <ArrowDown className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                   <span>{t("film.rowActionMoveDown")}</span>
                 </DropdownMenuItem>
+                {onHide ? (
+                  <DropdownMenuItem
+                    disabled={!canEdit}
+                    onSelect={() => onHide(row)}
+                  >
+                    {isEngineRow ? (
+                      <EyeOff className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                    )}
+                    <span>
+                      {isEngineRow
+                        ? t("film.rowActionHide")
+                        : t("film.rowActionRemove")}
+                    </span>
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

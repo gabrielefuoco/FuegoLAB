@@ -1719,17 +1719,24 @@ export const STRINGS_IT = {
     yacaActionError: "Impossibile completare l'operazione su YACA in Stremio.",
     yacaCollectionCorruptWarning:
       "La collezione di addon Stremio risulta corrotta: verifica su Stremio prima di riprovare.",
-    rowsTitle: "Righe della home",
-    rowsLoading: "Carico le righe e i poster…",
+    rowsTitle: "Cataloghi attivi",
+    rowsLoading: "Carico la home e i cataloghi…",
     rowsError: "Impossibile caricare le righe da YACA.",
     rowsEmptyTitle: "Nessuna home compilata",
     rowsEmptyBody:
-      "Questo profilo non ha ancora una home compilata. Chiedi a YACA in chat di compilare la prima home.",
+      "Questo profilo non ha ancora una home compilata. Attiva un catalogo da Esplora oppure chiedi a YACA in chat di compilare la prima home.",
+    homeEmptyTitle: "Nessun catalogo attivo",
+    homeEmptyBody:
+      "Attiva watchlist, preset, creazioni o suggerimenti dalla scheda Esplora per popolare la home su Stremio.",
+    homeEmptyGoExplore: "Vai a Esplora",
     rowsTruncatedNotice: "Mostrate le prime {shown} righe su {total}.",
+    catalogActionsAria: "Azioni catalogo \"{nome}\"",
     rowActionsAria: "Azioni riga \"{nome}\"",
     rowActionRename: "Rinomina",
     rowActionMoveUp: "Sposta su",
     rowActionMoveDown: "Sposta giù",
+    rowActionHide: "Nascondi",
+    rowActionRemove: "Rimuovi",
     rowToggleOnLabel: "Spegni riga \"{nome}\"",
     rowToggleOffLabel: "Accendi riga \"{nome}\"",
     rowRenameButtonLabel: "Rinomina riga \"{nome}\"",
@@ -1775,7 +1782,10 @@ export const STRINGS_IT = {
       "YACA non ha restituito cataloghi per questo profilo.",
     exploreGroupEmptyTitle: "Nessun catalogo in {gruppo}",
     exploreGroupEmptyBody:
-      "YACA non ha ancora cataloghi in questo gruppo per il profilo attivo.",
+      "Nessun catalogo da attivare in questo gruppo per il profilo attivo.",
+    exploreAllActiveEmptyTitle: "Tutti i cataloghi sono già attivi",
+    exploreAllActiveEmptyBody:
+      "Non ci sono altri cataloghi da attivare per questo profilo. Puoi gestirli o disattivarli dalla scheda Home.",
     exploreFilteredEmptyTitle: "Nessun catalogo corrisponde ai filtri",
     exploreFilteredEmptyBody:
       "Prova a cambiare la ricerca o ad azzerare i filtri attivi.",

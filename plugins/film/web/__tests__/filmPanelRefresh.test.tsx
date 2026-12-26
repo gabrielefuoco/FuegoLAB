@@ -114,7 +114,7 @@ function createConnectedFetchMock() {
       return json({ versione: 1, operazioni: [], aggiornataIl: null });
     }
     if (path === "/api/film/esplora") {
-      return json({ gruppi: [], configVersion: "c1" });
+      return json({ profiloId: "p1", tipo: "generale", gruppi: {}, attivi: [], configVersion: "c1" });
     }
     if (path === "/api/film/stremio/profili") {
       return json({
@@ -219,7 +219,6 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
       if (name === "all") continue;
       const state = qc.getQueryState(queryKey);
       if (
-        name === "explore" ||
         name === "install" ||
         name === "stremioProfiles" ||
         name === "stremioAddons"
@@ -230,7 +229,11 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
         });
       } else {
         const path =
-          name === "profiles" ? "profili" : name === "cure" ? "cure" : name;
+          name === "profiles"
+            ? "profili"
+            : name === "explore"
+              ? "esplora"
+              : name;
         const count = counts.get(`GET /api/film/${path}`) ?? 0;
         expect({ name, refetched: count >= 2 }).toEqual({
           name,
@@ -247,11 +250,13 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
     await waitFor(
       () =>
         (counts.get("GET /api/film/state") ?? 0) >= 1 &&
-        (counts.get("GET /api/film/rows") ?? 0) >= 1,
+        (counts.get("GET /api/film/rows") ?? 0) >= 1 &&
+        (counts.get("GET /api/film/esplora") ?? 0) >= 1,
     );
 
     const stateBeforeTab = counts.get("GET /api/film/state") ?? 0;
     const rowsBeforeTab = counts.get("GET /api/film/rows") ?? 0;
+    const exploreBeforeTab = counts.get("GET /api/film/esplora") ?? 0;
 
     // Cambio tab verso Esplora: deve invalidare/rifare fetch anche delle query attive.
     const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
@@ -262,7 +267,7 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
 
     await waitFor(
       () =>
-        (counts.get("GET /api/film/esplora") ?? 0) >= 1 &&
+        (counts.get("GET /api/film/esplora") ?? 0) > exploreBeforeTab &&
         (counts.get("GET /api/film/state") ?? 0) > stateBeforeTab,
     );
     expect((counts.get("GET /api/film/rows") ?? 0) > rowsBeforeTab).toBe(true);

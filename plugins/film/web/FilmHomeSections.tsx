@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
   Check,
   ChevronDown,
+  Compass,
   Copy,
   ExternalLink,
   Film,
@@ -28,6 +29,8 @@ import {
   ResponsiveSheet,
 } from "@/core/ui";
 import type {
+  FilmExploreDto,
+  FilmExploreEntryDto,
   FilmHydratedRowDto,
   FilmInstallDto,
   FilmProfileDto,
@@ -37,10 +40,13 @@ import type {
   FilmStremioAddonsDto,
   FilmStremioProfilesDto,
 } from "./api";
+import { ActiveCatalogItem } from "./ActiveCatalogItem";
+import { useCatalogPreviewQueue } from "./CatalogPreview";
 import {
   formatItalianDateTime,
   yacaProfileTypeLabel,
 } from "./format";
+import { buildHomeCatalogList } from "./homeCatalogs";
 import { RowCard } from "./RowCard";
 
 export type CompileBannerState =
@@ -968,59 +974,133 @@ export function InstallCard({
   );
 }
 
-export function RowsSection({
-  state,
-  query,
-  rows,
-  canEdit,
-  renameErrors,
-  onClearRenameError,
-  onToggle,
-  onRename,
-  onMove,
-  onRetry,
-}: {
+export interface HomeCatalogsSectionProps {
+  instanceId: string;
+  resetKey: string;
   state?: FilmStateDto;
-  query: ReturnType<typeof useQuery<FilmRowsDto>>;
+  exploreQuery: ReturnType<typeof useQuery<FilmExploreDto>>;
+  rowsQuery: ReturnType<typeof useQuery<FilmRowsDto>>;
+  displayedExplore: FilmExploreDto | null;
   rows: FilmHydratedRowDto[];
-  canEdit: boolean;
+  canEditCure: boolean;
   renameErrors: Record<string, string>;
+  actionError?: string | null;
   onClearRenameError: (rowId: string) => void;
-  onToggle: (rowId: string, nextOn: boolean) => void;
-  onRename: (rowId: string, nextName: string) => Promise<boolean>;
-  onMove: (rowId: string, direction: "su" | "giu") => void;
-  onRetry: () => void;
-}) {
-  if (query.isLoading && !query.data) {
+  onToggleRow: (row: FilmHydratedRowDto, nextOn: boolean) => void;
+  onToggleCatalogOff: (entry: FilmExploreEntryDto) => void;
+  onRenameRow: (rowId: string, nextName: string) => Promise<boolean>;
+  onMoveCatalog: (catalogId: string, direction: "su" | "giu") => void;
+  onHideRow: (row: FilmHydratedRowDto) => void;
+  onRetryExplore: () => void;
+  onRetryRows: () => void;
+  onGoToExplore?: () => void;
+}
+
+/**
+ * Elenco unico della Home v9: TUTTI i cataloghi attivi del profilo (watchlist, preset,
+ * righe/raccomandazioni attive, creazioni) nell'ordine reale del manifest Stremio.
+ * Esclude i due cataloghi fissi di ricerca e le righe nascoste.
+ */
+export function HomeCatalogsSection({
+  instanceId,
+  resetKey,
+  state,
+  exploreQuery,
+  rowsQuery,
+  displayedExplore,
+  rows,
+  canEditCure,
+  renameErrors,
+  actionError = null,
+  onClearRenameError,
+  onToggleRow,
+  onToggleCatalogOff,
+  onRenameRow,
+  onMoveCatalog,
+  onHideRow,
+  onRetryExplore,
+  onRetryRows,
+  onGoToExplore,
+}: HomeCatalogsSectionProps) {
+  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const { previews, requestPreview, getCachedPreview } = useCatalogPreviewQueue(
+    instanceId,
+    resetKey,
+  );
+
+  useEffect(() => {
+    setCollapsedIds({});
+  }, [resetKey]);
+
+  const handleTogglePreview = useCallback(
+    (entry: FilmExploreEntryDto) => {
+      setCollapsedIds((prev) => {
+        const currentlyCollapsed = Boolean(prev[entry.id]);
+        if (currentlyCollapsed) {
+          const cached = getCachedPreview(entry.id);
+          if (!cached || cached.status === "error") {
+            requestPreview(entry, { force: cached?.status === "error" });
+          }
+          return { ...prev, [entry.id]: false };
+        }
+        return { ...prev, [entry.id]: true };
+      });
+    },
+    [getCachedPreview, requestPreview],
+  );
+
+  const items = useMemo(
+    () => (displayedExplore ? buildHomeCatalogList(displayedExplore, rows) : []),
+    [displayedExplore, rows],
+  );
+
+  if (
+    (exploreQuery.isLoading && !displayedExplore) ||
+    (rowsQuery.isLoading && !rowsQuery.data)
+  ) {
     return (
       <p className="border-t border-subtle pt-4 text-meta text-secondary">
         {t("film.rowsLoading")}
       </p>
     );
   }
-  if (query.isError && !query.data) {
+
+  if (exploreQuery.isError && !displayedExplore) {
     return (
       <QueryRetryState
         message={
-          query.error instanceof Error
-            ? query.error.message
-            : t("film.rowsError")
+          exploreQuery.error instanceof Error
+            ? exploreQuery.error.message
+            : t("film.exploreError")
         }
-        onRetry={onRetry}
+        onRetry={onRetryExplore}
       />
     );
   }
 
-  const data = query.data;
-  if (!data) return null;
+  if (rowsQuery.isError && !rowsQuery.data) {
+    return (
+      <QueryRetryState
+        message={
+          rowsQuery.error instanceof Error
+            ? rowsQuery.error.message
+            : t("film.rowsError")
+        }
+        onRetry={onRetryRows}
+      />
+    );
+  }
+
+  if (!displayedExplore) return null;
 
   const hasCompiled = Boolean(state?.compilata?.il);
-  if (rows.length === 0) {
+  if (items.length === 0) {
     return (
       <div
         data-testid="film-empty-snapshot"
-        className="border-t border-subtle pt-4"
+        className="space-y-3 border-t border-subtle pt-4"
       >
+        {actionError ? <ErrorBanner message={actionError} /> : null}
         <div className="flex items-start gap-3">
           <Film
             className="mt-0.5 h-5 w-5 shrink-0 text-muted"
@@ -1029,14 +1109,29 @@ export function RowsSection({
           <div className="space-y-1">
             <p className="text-body font-medium text-primary">
               {hasCompiled
-                ? t("film.rowEmptyCards")
+                ? t("film.homeEmptyTitle")
                 : t("film.rowsEmptyTitle")}
             </p>
             <p className="text-meta text-secondary">
-              {t("film.rowsEmptyBody")}
+              {hasCompiled
+                ? t("film.homeEmptyBody")
+                : t("film.rowsEmptyBody")}
             </p>
           </div>
         </div>
+        {onGoToExplore ? (
+          <div>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="tap-target min-h-[44px]"
+              leadingIcon={<Compass className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />}
+              onClick={onGoToExplore}
+            >
+              {t("film.homeEmptyGoExplore")}
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -1046,35 +1141,68 @@ export function RowsSection({
       className="space-y-2 border-t border-subtle pt-4"
       aria-label={t("film.rowsTitle")}
     >
+      {actionError ? <ErrorBanner message={actionError} /> : null}
+
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-meta font-medium text-primary">
           {t("film.rowsTitle")}
         </h3>
-        {data.troncato ? (
+        {rowsQuery.data?.troncato ? (
           <span className="text-micro text-muted">
             {t("film.rowsTruncatedNotice", {
               shown: rows.length,
-              total: data.totaleRighe,
+              total: rowsQuery.data.totaleRighe,
             })}
           </span>
         ) : null}
       </div>
 
       <div className="divide-y divide-subtle">
-        {rows.map((row, index) => (
-          <RowCard
-            key={row.rowId}
-            row={row}
-            isFirst={index === 0}
-            isLast={index === rows.length - 1}
-            canEdit={canEdit}
-            renameError={renameErrors[row.rowId] ?? null}
-            onClearRenameError={() => onClearRenameError(row.rowId)}
-            onToggle={onToggle}
-            onRename={onRename}
-            onMove={onMove}
-          />
-        ))}
+        {items.map((item, index) => {
+          const isFirst = index === 0;
+          const isLast = index === items.length - 1;
+
+          if (item.kind === "row") {
+            const { row, entry } = item;
+            return (
+              <RowCard
+                key={item.id}
+                row={row}
+                orderIndex={index}
+                exploreEntry={entry}
+                isFirst={isFirst}
+                isLast={isLast}
+                canEdit={canEditCure}
+                canToggle={Boolean(row.catalog_id)}
+                canMove={Boolean(row.catalog_id)}
+                renameError={renameErrors[row.rowId] ?? null}
+                onClearRenameError={() => onClearRenameError(row.rowId)}
+                onToggle={(_rowId, nextOn) => onToggleRow(row, nextOn)}
+                onRename={onRenameRow}
+                onMove={(_rowId, dir) => onMoveCatalog(item.id, dir)}
+                onHide={onHideRow}
+              />
+            );
+          }
+
+          const isExpanded = !collapsedIds[item.id];
+          return (
+            <ActiveCatalogItem
+              key={item.id}
+              entry={item.entry}
+              orderIndex={index}
+              isFirst={isFirst}
+              isLast={isLast}
+              isExpanded={isExpanded}
+              previewState={previews[item.id]}
+              onVisible={requestPreview}
+              onToggleOff={onToggleCatalogOff}
+              onMove={onMoveCatalog}
+              onTogglePreview={handleTogglePreview}
+              onRetryPreview={(entry) => requestPreview(entry, { force: true })}
+            />
+          );
+        })}
       </div>
     </section>
   );
