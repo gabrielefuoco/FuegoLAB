@@ -28,7 +28,22 @@ import {
 import { createFilmHitlHandlers } from "./hitlHandlers";
 import { YACA_SYSTEM_PROMPT } from "./prompt";
 import { mountFilmRoutes } from "./routes";
-import { FILM_TOOL_LABELS, createTools } from "./tools";
+import {
+  FILM_TOOL_LABELS,
+  YACA_COMMANDS,
+  YACA_TOOL_DESCRIPTION,
+  YACA_TOOL_LABEL,
+  YACA_TOOL_NAME,
+  YacaToolParamsSchema,
+  createTools,
+  createYacaCliTool,
+  createYacaCommands,
+  parseYacaCommandLine,
+  tokenizeCommandLine,
+  type FilmToolsDeps,
+  type ParsedYacaInvocation,
+  type YacaToolInput,
+} from "./tools";
 import {
   FILM_TOKEN_SECRET_KEY,
   createYacaClient,
@@ -107,7 +122,7 @@ export function createFilmBackendApp(
     // I documenti di memoria per profilo (`gusti.md`, `scelte.md`, `contesti/*.md`) vivono
     // in `persone/<profilo>/` come artefatti; `inbox/` e `skills/` restano in sola lettura.
     policy: { writableDirs: ["notes", "scripts", "out", "persone"] },
-    toolLabels: FILM_TOOL_LABELS,
+    toolLabels: { [YACA_TOOL_NAME]: YACA_TOOL_LABEL },
     createTools: (ctx) => createTools(ctx, { yaca, detail }),
   };
 
@@ -256,6 +271,21 @@ export {
   type FilmVotesPayload,
   type FilmVotesResult,
 } from "./hitlHandlers";
-export { FILM_TOOL_LABELS, createTools, type FilmToolsDeps } from "./tools";
+export {
+  FILM_TOOL_LABELS,
+  YACA_COMMANDS,
+  YACA_TOOL_DESCRIPTION,
+  YACA_TOOL_LABEL,
+  YACA_TOOL_NAME,
+  YacaToolParamsSchema,
+  createTools,
+  createYacaCliTool,
+  createYacaCommands,
+  parseYacaCommandLine,
+  tokenizeCommandLine,
+  type FilmToolsDeps,
+  type ParsedYacaInvocation,
+  type YacaToolInput,
+};
 export { YACA_SYSTEM_PROMPT } from "./prompt";
 export default filmBackendApp;

@@ -5,7 +5,8 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import * as coreSchema from "@core/db/schema";
 import type { ToolContext } from "@core/registry/types";
-import { createFilmDetailService, createTools, createYacaClient } from "../index";
+import { createFilmDetailService, createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
@@ -271,16 +272,17 @@ describe("ticket 07 — ignora_seme / togli_ignora_seme / override_medium_seme",
     for (const bad of [12477, "12477", "series:12477", "tv:abc", "TV:12477", "movie:0"]) {
       const r1 = await h.run("ignora_seme", { chiave: bad });
       expect(r1.status).toBe("error");
-      expect(r1.code).toBe("richiesta_non_valida");
+      // Con il dispatcher CLI `yaca`, la validazione TypeBox intercetta i tipi/pattern non canonici.
+      expect(["richiesta_non_valida", "invalid_params"]).toContain(String(r1.code));
 
       const r2 = await h.run("togli_ignora_seme", { chiave: bad });
       expect(r2.status).toBe("error");
-      expect(r2.code).toBe("richiesta_non_valida");
+      expect(["richiesta_non_valida", "invalid_params"]).toContain(String(r2.code));
     }
 
     const badDa = await h.run("override_medium_seme", { da: "12477", a: "movie:12477" });
     expect(badDa.status).toBe("error");
-    expect(badDa.code).toBe("richiesta_non_valida");
+    expect(["richiesta_non_valida", "invalid_params"]).toContain(String(badDa.code));
 
     const badA = await h.run("override_medium_seme", { da: "tv:12477", a: "series:12477" });
     expect(badA.status).toBe("error");

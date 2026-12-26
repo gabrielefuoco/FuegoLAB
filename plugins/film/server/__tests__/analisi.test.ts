@@ -11,9 +11,9 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   FILM_TOOL_LABELS,
   YACA_SYSTEM_PROMPT,
-  createTools,
   createYacaClient,
 } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   path: string;

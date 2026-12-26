@@ -12,7 +12,8 @@ import {
   findMissingCureRowIds,
   validateSemiMotoreOps,
 } from "../cureValidation";
-import { YACA_SYSTEM_PROMPT, createTools, createYacaClient } from "../index";
+import { YACA_SYSTEM_PROMPT, createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   url: string;

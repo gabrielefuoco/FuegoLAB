@@ -3,10 +3,10 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   DEFAULT_YACA_SEARCH_TIMEOUT_MS,
   YACA_SYSTEM_PROMPT,
-  createTools,
   createYacaClient,
 } from "../index";
 import { CERCA_MEDIUM_NON_DEDUCIBILE_NOTA } from "../tools";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

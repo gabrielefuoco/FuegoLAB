@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { ToolContext } from "@core/registry/types";
-import { YACA_SYSTEM_PROMPT, createTools, createYacaClient } from "../index";
+import { YACA_SYSTEM_PROMPT, createYacaClient } from "../index";
 import { calcolaMetricheQualitaCatalogo } from "../tools";
 import { normalizzaIdCard } from "../yacaClient";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const BASE_URL = "https://yaca.test";
 

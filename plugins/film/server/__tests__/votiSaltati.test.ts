@@ -12,10 +12,10 @@ import {
   FILM_VOTES_ACTION_TYPE,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
-  createTools,
   createYacaClient,
   type FilmVotesPayload,
 } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,

@@ -4,10 +4,10 @@ import type { AppEnv } from "@core/auth/types";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   createFilmDetailService,
-  createTools,
   createYacaClient,
 } from "../index";
 import { mountFilmRoutes } from "../routes";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   path: string;

@@ -14,9 +14,9 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
-  createTools,
   createYacaClient,
 } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
