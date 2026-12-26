@@ -11,10 +11,10 @@ import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
 import {
   FILM_VOTES_ACTION_TYPE,
   YACA_SYSTEM_PROMPT,
-  createTools,
   createYacaClient,
 } from "../index";
 import { slugProfilo } from "../tools";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,

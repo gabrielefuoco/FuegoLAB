@@ -19,10 +19,10 @@ import {
 import {
   YACA_SYSTEM_PROMPT,
   createFilmDetailService,
-  createTools,
   createYacaClient,
 } from "../index";
 import { mountFilmRoutes } from "../routes";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   path: string;

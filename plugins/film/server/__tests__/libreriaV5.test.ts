@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
-import { YACA_SYSTEM_PROMPT, createTools, createYacaClient } from "../index";
+import { YACA_SYSTEM_PROMPT, createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 /**
  * Ticket 09 (film-v5) — Adozione YACA v5 (B):

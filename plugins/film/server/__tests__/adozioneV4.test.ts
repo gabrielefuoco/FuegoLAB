@@ -3,9 +3,9 @@ import Value from "typebox/value";
 import { CURA_MAX_OPS } from "../../shared/cureEditing";
 import { createFilmDetailService } from "../detail";
 import { YACA_SYSTEM_PROMPT } from "../prompt";
-import { createTools } from "../tools";
 import type { ToolContext } from "@core/registry/types";
 import { createYacaClient } from "../yacaClient";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const BASE = "https://yaca.test";
 

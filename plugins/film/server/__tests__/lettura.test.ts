@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
-import { createTools, createYacaClient } from "../index";
+import { createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   path: string;
@@ -107,9 +108,9 @@ describe("ticket 04 — paginazione e limiti (semi, righe, cataloghi)", () => {
     expect(allInOne).toMatchObject({ totale: 69, offset: 0, limit: 200, troncato: false });
     expect(allInOne.semi as unknown[]).toHaveLength(69);
 
-    const clamped = await h.run("semi", { limit: 500 });
-    expect(clamped.limit).toBe(200);
-    expect(clamped.troncato).toBe(false);
+    // Oltre il massimo consentito dallo schema (200), il dispatcher CLI rifiuta esplicitamente.
+    const overLimit = await h.run("semi", { limit: 500 });
+    expect(overLimit).toMatchObject({ status: "error", code: "invalid_params" });
 
     const pastEnd = await h.run("semi", { offset: 100, limit: 50 });
     expect(pastEnd).toMatchObject({ totale: 69, offset: 100, limit: 50, troncato: false });
@@ -176,8 +177,9 @@ describe("ticket 04 — paginazione e limiti (semi, righe, cataloghi)", () => {
     expect(row60?.titoliTroncati).toBe(false);
     expect(row60?.titoli as unknown[]).toHaveLength(60);
 
-    const clamped = await h.run("righe", { titoliMax: 120 });
-    expect(((clamped.righe as Array<Record<string, unknown>>)[0]!.titoli as unknown[]).length).toBe(60);
+    // Oltre il massimo consentito dallo schema (60), il dispatcher CLI rifiuta esplicitamente.
+    const overMax = await h.run("righe", { titoliMax: 120 });
+    expect(overMax).toMatchObject({ status: "error", code: "invalid_params" });
 
     const alias = await h.run("righe", { maxTitoliPerRiga: 30 });
     expect(((alias.righe as Array<Record<string, unknown>>)[0]!.titoli as unknown[]).length).toBe(30);

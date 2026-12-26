@@ -10,7 +10,7 @@ import {
   isCacheableReadPath,
   isWriteInvalidatingRequest,
 } from "../readCache";
-import { createTools } from "../tools";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {

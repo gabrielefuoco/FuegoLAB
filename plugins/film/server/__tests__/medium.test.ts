@@ -8,7 +8,6 @@ import * as coreSchema from "@core/db/schema";
 import type { ToolContext } from "@core/registry/types";
 import {
   createFilmDetailService,
-  createTools,
   createYacaClient,
 } from "../index";
 import { MediumAmbiguoError, resolveTitleMedium } from "../detail";
@@ -17,6 +16,7 @@ import {
   type FilmVotesPayload,
 } from "../hitlHandlers";
 import { YACA_SYSTEM_PROMPT } from "../prompt";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 /**
  * Ticket 05 — medium esplicito (film/serie).

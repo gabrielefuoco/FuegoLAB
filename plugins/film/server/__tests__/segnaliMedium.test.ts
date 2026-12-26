@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ToolContext } from "@core/registry/types";
-import { createFilmDetailService, createTools, createYacaClient } from "../index";
+import { createFilmDetailService, createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 /**
  * Ticket 01 — segnali fail-closed: `segna_gusto` e `togli_gusto` non inviano mai

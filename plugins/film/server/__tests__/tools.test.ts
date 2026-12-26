@@ -24,11 +24,16 @@ import type { PluginSecretReader } from "@core/secrets/service";
 import {
   FILM_TOOL_LABELS,
   FILM_VOTES_ACTION_TYPE,
+  YACA_COMMANDS,
   YACA_SYSTEM_PROMPT,
+  YACA_TOOL_DESCRIPTION,
+  YACA_TOOL_LABEL,
+  YACA_TOOL_NAME,
   createFilmBackendApp,
-  createTools,
   createYacaClient,
+  createYacaCommands,
 } from "../index";
+import { createToolsViaYaca } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,
@@ -95,7 +100,7 @@ function createHarness(options: {
     getSecret: options.getSecret ?? (() => "tok-segreto-lettore"),
   });
 
-  const tools = createTools(makeCtx(options.ctx), {
+  const tools = createToolsViaYaca(makeCtx(options.ctx), {
     yaca,
     compileRetryDelaysMs: [0, 0],
   });
@@ -233,11 +238,28 @@ describe("plugin film — registrazione agente e prompt (ticket 03–04, 08, 12�
     ).toEqual([FILM_VOTES_ACTION_TYPE]);
 
     const tools = agent!.createTools(makeCtx());
-    expect(tools.map((t) => t.name)).toEqual([...EXPECTED_TOOLS]);
-    for (const tool of tools) {
-      expect(agent?.toolLabels?.[tool.name]).toBe(FILM_TOOL_LABELS[tool.name]);
-      expect(tool.label).toBeTruthy();
-      expect(tool.description.length).toBeGreaterThan(20);
+    expect(tools).toHaveLength(1);
+    const yacaTool = tools[0]!;
+    expect(yacaTool.name).toBe(YACA_TOOL_NAME);
+    expect(yacaTool.label).toBe(YACA_TOOL_LABEL);
+    expect(agent?.toolLabels).toEqual({ [YACA_TOOL_NAME]: YACA_TOOL_LABEL });
+    expect(yacaTool.description).toBe(YACA_TOOL_DESCRIPTION);
+    expect(yacaTool.description.length).toBeLessThanOrEqual(500);
+    expect(yacaTool.description).toContain("help");
+    expect(yacaTool.description).toContain("params");
+
+    // Verifica copertura completa dei 58 comandi storici nel registro interno.
+    const yaca = createYacaClient({
+      baseUrl: "https://yaca.test",
+      getSecret: () => "tok-test",
+    });
+    const commands = createYacaCommands(makeCtx(), { yaca });
+    expect([...YACA_COMMANDS]).toEqual([...EXPECTED_TOOLS]);
+    expect(commands.map((c) => c.name)).toEqual([...EXPECTED_TOOLS]);
+    for (const cmd of commands) {
+      expect(FILM_TOOL_LABELS[cmd.name]).toBe(cmd.label);
+      expect(cmd.label).toBeTruthy();
+      expect(cmd.description.length).toBeGreaterThan(20);
     }
   });
 
@@ -477,9 +499,13 @@ describe("plugin film — tool di lettura verso YACA (ticket 03)", () => {
         }),
     });
 
+    const overMax = await h.run("vicini", { tmdbId: 603, k: 120 });
+    expect(overMax.data).toMatchObject({ status: "error", code: "invalid_params" });
+    expect(h.calls).toHaveLength(0);
+
     const res = await h.run("vicini", {
       tmdbId: 603,
-      k: 120,
+      k: 100,
       medium: "movie",
       profileId: "p_1",
     });
@@ -651,7 +677,7 @@ describe("plugin film — errori YACA leggibili e mai eccezioni (ticket 03)", ()
           });
         })) as unknown as typeof fetch,
     });
-    const tool = createTools(makeCtx(), { yaca }).find((t) => t.name === "vicini")!;
+    const tool = createToolsViaYaca(makeCtx(), { yaca }).find((t) => t.name === "vicini")!;
     const out = await tool.execute("call-t", { tmdbId: 603 }, undefined, undefined, {} as any);
     const data = JSON.parse((out.content[0] as { text: string }).text) as Record<string, unknown>;
     expect(data.status).toBe("error");
@@ -1189,7 +1215,7 @@ describe("plugin film — tool di scrittura verso YACA (ticket 04)", () => {
           });
         })) as unknown as typeof fetch,
     });
-    const compileTool = createTools(makeCtx(), { yaca: yacaTimeout }).find(
+    const compileTool = createToolsViaYaca(makeCtx(), { yaca: yacaTimeout }).find(
       (t) => t.name === "compila",
     )!;
     const timeoutOut = await compileTool.execute("call-t", {}, undefined, undefined, {} as any);
@@ -1348,8 +1374,7 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
       tipo: "horror",
     });
     expect(invalidTypeRes.data.status).toBe("error");
-    expect(invalidTypeRes.data.code).toBe("richiesta_non_valida");
-    expect(String(invalidTypeRes.data.message)).toMatch(/non valido/i);
+    expect(invalidTypeRes.data.code).toBe("invalid_params");
 
     const renameRes = await h.run("rinomina_profilo", {
       profileId: "p_new",
@@ -1423,10 +1448,10 @@ describe("plugin film — tool profili-persona e HITL (ticket 12)", () => {
       },
     });
 
-    // Validazioni locali senza PATCH
+    // Validazioni locali senza PATCH (intercettate dal dispatcher CLI)
     const badType = await h.run("cambia_tipo_profilo", { profileId: "p_ani", tipo: "sci-fi" });
     expect(badType.data.status).toBe("error");
-    expect(badType.data.code).toBe("richiesta_non_valida");
+    expect(badType.data.code).toBe("invalid_params");
 
     const missing = await h.run("cambia_tipo_profilo", { profileId: "p_ghost", tipo: "bambini" });
     expect(missing.data.status).toBe("error");

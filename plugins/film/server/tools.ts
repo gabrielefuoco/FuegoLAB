@@ -60,6 +60,17 @@ import {
 } from "./cureValidation";
 import { translateYacaCureError } from "./errorTranslation";
 import {
+  YACA_TOOL_DESCRIPTION,
+  YACA_TOOL_LABEL,
+  YACA_TOOL_NAME,
+  YacaToolParamsSchema,
+  createYacaCliTool,
+  parseYacaCommandLine,
+  tokenizeCommandLine,
+  type ParsedYacaInvocation,
+  type YacaToolInput,
+} from "./yacaCli";
+import {
   YACA_EXPLORE_GROUP_ORDER,
   YACA_PROFILE_EMOJI_MAX,
   YACA_PROFILE_NAME_MAX,
@@ -157,6 +168,83 @@ export const FILM_TOOL_LABELS: Record<string, string> = {
   gestisci_addon_stremio: "Gestisco gli addon di Stremio...",
   snapshot_addon_stremio: "Gestisco snapshot addon Stremio...",
   ripristina_addon_stremio: "Ripristino snapshot addon Stremio...",
+};
+
+/**
+ * Elenco canonico dei 58 comandi esposti dal dispatcher CLI `yaca` (film-v10/01),
+ * nello stesso ordine di registrazione di `createYacaCommands`.
+ */
+export const YACA_COMMANDS: readonly string[] = [
+  "stato",
+  "semi",
+  "righe",
+  "cura",
+  "spiega",
+  "vicini",
+  "cerca",
+  "anteprima",
+  "dettaglio_titolo",
+  "analizza_home",
+  "modifica_cura",
+  "scrivi_cura",
+  "compila",
+  "segna_gusto",
+  "togli_gusto",
+  "ignora_seme",
+  "togli_ignora_seme",
+  "override_medium_seme",
+  "profili",
+  "crea_profilo",
+  "rinomina_profilo",
+  "cambia_tipo_profilo",
+  "attiva_profilo",
+  "elimina_profilo",
+  "visti_non_votati",
+  "proponi_voti",
+  "cataloghi",
+  "valuta_cataloghi",
+  "attiva_catalogo",
+  "ordina_cataloghi",
+  "storico_cataloghi",
+  "manifest_stremio",
+  "aggiorna_manifest_stremio",
+  "catalogo_manuale",
+  "crea_catalogo_manuale",
+  "aggiorna_catalogo_manuale",
+  "elimina_catalogo_manuale",
+  "libreria",
+  "aggiungi_watchlist",
+  "togli_watchlist",
+  "override_item_libreria",
+  "rimuovi_item_libreria",
+  "rimuovi_visti",
+  "addon_stremio",
+  "aggiorna_yaca",
+  "libreria_stremio",
+  "correggi_item_stremio",
+  "rimuovi_item_stremio",
+  "ripara_libreria_stremio",
+  "snapshot_libreria_stremio",
+  "ripristina_libreria_stremio",
+  "gestisci_addon_stremio",
+  "snapshot_addon_stremio",
+  "ripristina_addon_stremio",
+  "profili_stremio",
+  "addon_profilo_stremio",
+  "collega_profilo_stremio",
+  "duplica_profilo",
+];
+
+export {
+  YACA_TOOL_DESCRIPTION,
+  YACA_TOOL_LABEL,
+  YACA_TOOL_NAME,
+  YacaToolParamsSchema,
+  createYacaCliTool,
+  parseYacaCommandLine,
+  tokenizeCommandLine,
+  type ParsedYacaInvocation,
+  type YacaToolInput,
 };
 
 const DEFAULT_SEEDS_LIMIT = 50;
@@ -4533,7 +4621,11 @@ function summarizeLibreriaSospette(sospette: YacaRisoluzioneSospetta[]) {
   };
 }
 
-export function createTools(
+/**
+ * Costruisce il registro completo dei 58 comandi YACA (nomi storici, schemi, descrizioni e handler).
+ * In produzione viene incapsulato nell'unico tool `yaca` restituito da `createTools`.
+ */
+export function createYacaCommands(
   ctx: ToolContext,
   deps: FilmToolsDeps,
 ): CustomToolDefinition[] {
@@ -9517,4 +9609,15 @@ export function createTools(
       },
     },
   ];
+}
+
+/**
+ * Superficie tool esposta al modello (film-v10/01): un solo tool `yaca` che fa dispatch
+ * server-side verso i comandi del registro senza esporre 58 schemi e descrizioni a ogni turno.
+ */
+export function createTools(
+  ctx: ToolContext,
+  deps: FilmToolsDeps,
+): CustomToolDefinition[] {
+  return [createYacaCliTool(createYacaCommands(ctx, deps))];
 }

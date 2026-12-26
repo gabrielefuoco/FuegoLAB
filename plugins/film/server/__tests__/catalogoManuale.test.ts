@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CustomToolDefinition, ToolContext } from "@core/registry/types";
-import { createTools, createYacaClient } from "../index";
+import { createYacaClient } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   url: string;

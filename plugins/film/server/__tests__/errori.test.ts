@@ -4,7 +4,6 @@ import {
   DEFAULT_YACA_GRAPH_CONCURRENCY,
   DEFAULT_YACA_GRAPH_TIMEOUT_MS,
   DEFAULT_YACA_TIMEOUT_MS,
-  createTools,
   createYacaClient,
 } from "../index";
 import {
@@ -13,6 +12,7 @@ import {
   replaceRowIdsWithNames,
   translateYacaCureError,
 } from "../errorTranslation";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   path: string;

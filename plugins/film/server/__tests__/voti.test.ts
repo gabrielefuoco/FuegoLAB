@@ -19,12 +19,12 @@ import {
   FILM_VOTES_MAX_ITEMS,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
-  createTools,
   createYacaClient,
   type FilmVotesPayload,
   type FilmVotesResult,
 } from "../index";
 import { FilmVotesPayloadSchema } from "../hitlHandlers";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 const CORE_MIGRATIONS_DIR = path.resolve(
   import.meta.dir,

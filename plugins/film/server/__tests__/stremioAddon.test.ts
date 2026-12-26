@@ -6,9 +6,9 @@ import {
   FILM_TOOL_LABELS,
   YACA_SYSTEM_PROMPT,
   createFilmBackendApp,
-  createTools,
   createYacaClient,
 } from "../index";
+import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
 interface RecordedCall {
   url: string;
