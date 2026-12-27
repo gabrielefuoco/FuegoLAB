@@ -2,12 +2,12 @@
 id: 254
 title: "Fitness VBT: servizio server, coordinamento cattura e collegamento serie"
 label: wayfinder:task
-status: open
+status: closed
 assignee: agy
 blocked_by: [253]
 milestone: M20
 created: 2026-12-27
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -163,3 +163,22 @@ dell’istanza; i segreti restano lato server).
 - Errori analyzer/bridge possono includere dettagli interni: filtrare nel mapping verso il client.
 - CSV grandi (120 s) e archivio: verificare path/permessi e niente cancellazione dell’originale
   del bridge.
+
+## Resolution
+
+Chiuso il 2026-12-27 (`dd8c707`). `plugins/fitness/server/vbtService.ts` (client bridge/analyzer
+con `fetchImpl` e scheduler iniettabili, timeout per richiesta, errori tradotti in italiano
+senza URL/token/stack) + `routes/vbt.ts` montate sotto `/api/fitness/vbt`: `GET /status`,
+`GET /captures`, `POST /captures`, `GET /captures/:id`, `POST /captures/:id/{start,terminate,cancel,reanalyze}`,
+`DELETE /captures/:id`. Fasi server-side con coda 2 s non bloccante (`codaRemainingS`),
+watchdog 120 s (auto-terminate anche a PWA chiusa → `result` con nota e `timedOut`, oppure
+`error` se in `connecting` senza righe), disconnessione gestita a ~10 s sul CSV già flush-ato
+(non i 90 s del receiver), lock globale con riserva `starting` e riconciliazione lazy al
+riavvio, CSV archiviato in `VBT_DATA_DIR/<instanceId>/<captureId>.csv` (path relativo, nessun
+TTL), `analysis.file`/`quality.events` rimossi prima di salvare `analysis_json`, `reanalyze`
+inserisce nuova snapshot `source:"reanalyze"` senza toccare serie né snapshot `capture`.
+`buildVbtNotes` deterministico; `logSet` con `vbtCaptureId` (ownership, stessa
+`workout_exercise`, fase `result`, link unico); `WorkoutSetDto.vbt` dalla sola snapshot
+`source:"capture"`; quando `rom_reliable` è falso `romAvgCm` e `romCm` per rep sono `null`.
+Env in `.env.example`. Verifica: typecheck 0, `bun test plugins/fitness` 130 pass, `build:web`
+verde. Nessuna UI (ticket 255), nessun tool agente (256), nessun deploy (257).
