@@ -165,7 +165,7 @@ function PosterGrid({
   return (
     <div
       data-testid={testId}
-      className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-4"
+      className="scroll-slim -mx-1 grid auto-cols-[7rem] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain px-1 pb-2"
     >
       {visibleCards.map((card) => (
         <PosterCardButton
@@ -183,7 +183,7 @@ function PosterGridSkeleton() {
     <div
       role="status"
       aria-label={t("film.explorePreviewLoading")}
-      className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-3 gap-y-4"
+      className="grid auto-cols-[7rem] grid-flow-col gap-3 overflow-hidden"
     >
       <span className="sr-only">{t("film.explorePreviewLoading")}</span>
       {[0, 1, 2].map((i) => (
