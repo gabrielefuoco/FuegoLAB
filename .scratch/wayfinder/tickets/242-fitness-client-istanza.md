@@ -3,7 +3,7 @@ id: 242
 title: "Fitness: il client web passa ?instance= (le viste leggono solo la Palestra di default)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: agy
 blocked_by: []
 milestone: M18
 created: 2026-12-23
