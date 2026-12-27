@@ -14,6 +14,7 @@ import {
 import { fetchRecipes, useFitnessKeys } from "../fitnessApi";
 import { MEAL_SLOT_LABELS, PLAN_MEAL_SLOTS } from "../fitnessUtils";
 import type { FitnessAgentId } from "../fitnessDraftContext";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 export interface RicetteViewProps {
   onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
@@ -25,15 +26,17 @@ export interface RicetteViewProps {
  * si chiede in chat («Chiedi di registrarla» lascia la frase pronta).
  */
 export function RicetteView({ onOpenChatDraft }: RicetteViewProps) {
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
   const [recipeSlotFilter, setRecipeSlotFilter] = useState<MealSlot | "all">(
     "all",
   );
   const [selectedRecipe, setSelectedRecipe] = useState<RecipeDto | null>(null);
 
-  const { data: recipes = [] } = useQuery<RecipeDto[]>({
+  const { data: recipes = [], isLoading } = useQuery<RecipeDto[]>({
     queryKey: keys.recipes,
-    queryFn: fetchRecipes,
+    queryFn: () => fetchRecipes(instanceId),
+    enabled: ready,
   });
 
   const filteredRecipes = useMemo(() => {
@@ -66,7 +69,7 @@ export function RicetteView({ onOpenChatDraft }: RicetteViewProps) {
           ))}
         </div>
 
-        {filteredRecipes.length === 0 ? (
+        {!ready || isLoading ? null : filteredRecipes.length === 0 ? (
           <div className="px-6 py-12 text-center text-meta text-muted">
             {t("fitnessDiet.noRecipes")}
           </div>

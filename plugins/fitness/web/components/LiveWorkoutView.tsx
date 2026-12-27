@@ -41,6 +41,7 @@ import {
 } from "../fitnessApi";
 import { formatShortDate, roundStep, todayIso } from "../fitnessUtils";
 import { useFitnessDraft } from "../fitnessDraftContext";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 /** I tre numeri della prescrizione della prossima serie. */
 type PrescriptionField = "weight" | "reps" | "rpe";
@@ -129,7 +130,8 @@ function baseDraft(
 export function LiveWorkoutView() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
   const openDraft = useFitnessDraft();
   const handleApiError = useApiErrorToast();
 
@@ -162,35 +164,37 @@ export function LiveWorkoutView() {
 
   const {
     data: activeWorkout,
-    isLoading: loadingActive,
+    isLoading: loadingActiveQuery,
     isError: errorActive,
     refetch: refetchActive,
   } = useQuery<WorkoutDto | null>({
     queryKey: keys.activeWorkout,
-    queryFn: fetchActiveWorkout,
+    queryFn: () => fetchActiveWorkout(instanceId),
+    enabled: ready,
   });
+  const loadingActive = !ready || loadingActiveQuery;
 
   const onHome = !activeWorkout;
   const { data: plannedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.plannedWorkouts,
-    queryFn: () => fetchWorkouts("planned", 20),
-    enabled: onHome,
+    queryFn: () => fetchWorkouts("planned", 20, instanceId),
+    enabled: ready && onHome,
   });
   const { data: completedWorkouts = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.completedWorkouts,
-    queryFn: () => fetchWorkouts("completed", 5),
-    enabled: onHome,
+    queryFn: () => fetchWorkouts("completed", 5, instanceId),
+    enabled: ready && onHome,
   });
   const { data: templates = [] } = useQuery<WorkoutTemplateDto[]>({
     queryKey: keys.templates,
-    queryFn: fetchTemplates,
+    queryFn: () => fetchTemplates(instanceId),
     // In sessione servono per sapere quante serie prevede la scheda (fine sessione proposta).
-    enabled: onHome || Boolean(activeWorkout?.templateId),
+    enabled: ready && (onHome || Boolean(activeWorkout?.templateId)),
   });
   const { data: exercises = [] } = useQuery<ExerciseDto[]>({
     queryKey: keys.exercises,
-    queryFn: fetchExercises,
-    enabled: onHome,
+    queryFn: () => fetchExercises(instanceId),
+    enabled: ready && onHome,
   });
 
   const today = todayIso();
@@ -231,14 +235,17 @@ export function LiveWorkoutView() {
 
   // Prima serie senza storico: il carico lo propone il motore (`suggest-load`).
   useEffect(() => {
-    if (!activeWorkout || !currentEx) return;
+    if (!ready || !activeWorkout || !currentEx) return;
     if (currentEx.sets.length > 0 || suggestions[currentEx.id]) return;
     let cancelled = false;
-    void fetchSuggestedLoad({
-      exerciseId: currentEx.exerciseId,
-      variantId: currentEx.variantId,
-      workoutId: activeWorkout.id,
-    })
+    void fetchSuggestedLoad(
+      {
+        exerciseId: currentEx.exerciseId,
+        variantId: currentEx.variantId,
+        workoutId: activeWorkout.id,
+      },
+      instanceId,
+    )
       .then((suggestion) => {
         if (!cancelled) {
           setSuggestions((prev) => ({ ...prev, [currentEx.id]: suggestion }));
@@ -250,7 +257,7 @@ export function LiveWorkoutView() {
     return () => {
       cancelled = true;
     };
-  }, [activeWorkout, currentEx, suggestions]);
+  }, [ready, instanceId, activeWorkout, currentEx, suggestions]);
 
   // Il recupero corre solo mentre c'è: un battito leggero aggiorna i secondi, e a fine
   // tempo la barra sparisce da sola.
@@ -299,7 +306,7 @@ export function LiveWorkoutView() {
   const handleStartPlanned = async (workoutId: string) => {
     setBusy("start");
     try {
-      await startPlannedWorkout(workoutId);
+      await startPlannedWorkout(workoutId, instanceId);
       invalidateWorkout();
     } catch (err) {
       handleApiError(err, t("fitnessLive.startPlannedError"));
@@ -311,7 +318,7 @@ export function LiveWorkoutView() {
   const handleStartTemplate = async (templateId: string) => {
     setBusy("start");
     try {
-      await createWorkout({ status: "active", templateId });
+      await createWorkout({ status: "active", templateId }, instanceId);
       setSheet(null);
       invalidateWorkout();
     } catch (err) {
@@ -328,7 +335,7 @@ export function LiveWorkoutView() {
     }
     setConfirmDeletePlannedId(null);
     try {
-      await cancelOrDeleteWorkout(workoutId);
+      await cancelOrDeleteWorkout(workoutId, instanceId);
       invalidateHome();
       showToast(t("fitnessLive.deletePlannedToast"), "info");
     } catch (err) {
@@ -343,7 +350,7 @@ export function LiveWorkoutView() {
     }
     setConfirmDeleteTemplateId(null);
     try {
-      await deleteTemplate(templateId);
+      await deleteTemplate(templateId, instanceId);
       invalidateHome();
       showToast(t("fitnessLive.deleteTemplateToast"), "info");
     } catch (err) {
@@ -355,7 +362,7 @@ export function LiveWorkoutView() {
     if (!activeWorkout) return;
     setBusy("abort");
     try {
-      await cancelOrDeleteWorkout(activeWorkout.id);
+      await cancelOrDeleteWorkout(activeWorkout.id, instanceId);
       setSheet(null);
       invalidateWorkout();
       showToast(t("fitnessLive.cancelWorkoutToast"), "info");
@@ -370,10 +377,14 @@ export function LiveWorkoutView() {
     if (!activeWorkout) return;
     setBusy("complete");
     try {
-      await completeWorkout(activeWorkout.id, {
-        sessionRpe,
-        notes: sessionNotes.trim() || null,
-      });
+      await completeWorkout(
+        activeWorkout.id,
+        {
+          sessionRpe,
+          notes: sessionNotes.trim() || null,
+        },
+        instanceId,
+      );
       setSheet(null);
       setSessionNotes("");
       invalidateWorkout();
@@ -408,13 +419,17 @@ export function LiveWorkoutView() {
     if (!activeWorkout || !currentEx || !values) return;
     setBusy("log");
     try {
-      const res = await logWorkoutSet(activeWorkout.id, {
-        workoutExerciseId: currentEx.id,
-        setType: "working",
-        weightKg: roundStep(values.weightKg, 2),
-        reps: Math.max(1, Math.round(values.reps)),
-        rpe: roundStep(values.rpe, 1),
-      });
+      const res = await logWorkoutSet(
+        activeWorkout.id,
+        {
+          workoutExerciseId: currentEx.id,
+          setType: "working",
+          weightKg: roundStep(values.weightKg, 2),
+          reps: Math.max(1, Math.round(values.reps)),
+          rpe: roundStep(values.rpe, 1),
+        },
+        instanceId,
+      );
       if (res.nextSetSuggestion) {
         const next = res.nextSetSuggestion;
         setNextSuggestions((prev) => ({ ...prev, [currentEx.id]: next }));

@@ -17,6 +17,7 @@ import {
   GOAL_TYPE_LABELS,
   WORK_ACTIVITY_LABELS,
 } from "./fitnessUtils";
+import { useActiveFitnessInstance } from "./useActiveFitnessInstance";
 
 /**
  * La vista **Corpo** (mappa 12, ticket 230): profilo e check-in in lettura, la stessa
@@ -25,18 +26,21 @@ import {
  * check-in si chiedono in chat (ticket 231/236).
  */
 export function CorpoView() {
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
   const openDraft = useFitnessDraft();
   const profileQuery = useQuery<ProfileCompletenessResponse>({
     queryKey: keys.profileCompleteness,
-    queryFn: fetchProfileCompleteness,
+    queryFn: () => fetchProfileCompleteness(instanceId),
+    enabled: ready,
   });
   const checkinsQuery = useQuery<BodyCheckinDto[]>({
     queryKey: keys.checkins,
-    queryFn: () => fetchCheckins(),
+    queryFn: () => fetchCheckins(undefined, instanceId),
+    enabled: ready,
   });
 
-  const loading = profileQuery.isLoading || checkinsQuery.isLoading;
+  const loading = !ready || profileQuery.isLoading || checkinsQuery.isLoading;
   const failed = profileQuery.isError || checkinsQuery.isError;
   const unknown = t("fitnessCorpo.unknown");
   const profile = profileQuery.data?.profile ?? null;

@@ -6,6 +6,7 @@ import { SectionHeader } from "@/core/ui/SectionHeader";
 import { fetchActivePlan, useFitnessKeys } from "../fitnessApi";
 import { MEAL_SLOT_LABELS } from "../fitnessUtils";
 import type { FitnessAgentId } from "../fitnessDraftContext";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 export interface PianoViewProps {
   onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
@@ -30,16 +31,18 @@ const WEEKDAY_LABELS: Record<string, string> = {
 
 /** La sezione **Piano** del pannello Nutrizione: piano attivo, target, sgarri, settimana tipo. */
 export function PianoView({ onOpenChatDraft }: PianoViewProps) {
-  const keys = useFitnessKeys();
-  const { data: activePlan } = useQuery<NutritionPlanDto | null>({
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
+  const { data: activePlan, isLoading } = useQuery<NutritionPlanDto | null>({
     queryKey: keys.activePlan,
-    queryFn: fetchActivePlan,
+    queryFn: () => fetchActivePlan(instanceId),
+    enabled: ready,
   });
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-        {!activePlan ? (
+        {!ready || isLoading ? null : !activePlan ? (
           <div className="px-6 py-12 text-center text-meta">
             <p className="text-secondary">{t("fitnessDiet.noActivePlan")}</p>
             <button

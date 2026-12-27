@@ -29,6 +29,7 @@ import {
   roundStep,
   SET_TYPE_LABELS,
 } from "../fitnessUtils";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 export interface WorkoutHistoryViewProps {
   onOpenLive: () => void;
@@ -37,7 +38,8 @@ export interface WorkoutHistoryViewProps {
 export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
 
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(
     null,
@@ -50,23 +52,26 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
 
   const { data: planned = [] } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.plannedWorkouts,
-    queryFn: () => fetchWorkouts("planned", 20),
+    queryFn: () => fetchWorkouts("planned", 20, instanceId),
+    enabled: ready,
   });
 
   const {
     data: completed = [],
-    isLoading,
+    isLoading: isLoadingCompleted,
     isError,
     refetch,
   } = useQuery<WorkoutSummaryDto[]>({
     queryKey: keys.completedWorkouts,
-    queryFn: () => fetchWorkouts("completed", 40),
+    queryFn: () => fetchWorkouts("completed", 40, instanceId),
+    enabled: ready,
   });
+  const isLoading = !ready || isLoadingCompleted;
 
   const { data: detail, isLoading: loadingDetail } = useQuery<WorkoutDto>({
     queryKey: keys.workoutDetail(selectedWorkoutId ?? ""),
-    queryFn: () => fetchWorkoutDetail(selectedWorkoutId!),
-    enabled: Boolean(selectedWorkoutId),
+    queryFn: () => fetchWorkoutDetail(selectedWorkoutId!, instanceId),
+    enabled: ready && Boolean(selectedWorkoutId),
   });
 
   const invalidateAllWorkouts = () => {
@@ -87,7 +92,10 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   const handleCloneAndStart = async (workoutId: string) => {
     setBusyId(workoutId);
     try {
-      await createWorkout({ cloneFromWorkoutId: workoutId, status: "active" });
+      await createWorkout(
+        { cloneFromWorkoutId: workoutId, status: "active" },
+        instanceId,
+      );
       invalidateAllWorkouts();
       setSelectedWorkoutId(null);
       onOpenLive();
@@ -102,7 +110,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
   const handleStartPlanned = async (workoutId: string) => {
     setBusyId(workoutId);
     try {
-      await startPlannedWorkout(workoutId);
+      await startPlannedWorkout(workoutId, instanceId);
       invalidateAllWorkouts();
       setSelectedWorkoutId(null);
       onOpenLive();
@@ -121,7 +129,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     setConfirmDeleteId(null);
     setBusyId(workoutId);
     try {
-      await cancelOrDeleteWorkout(workoutId);
+      await cancelOrDeleteWorkout(workoutId, instanceId);
       invalidateAllWorkouts();
       showToast(t("fitnessHistory.deletePlannedToast"), "info");
     } catch (err) {
@@ -139,7 +147,7 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
     setConfirmDeleteId(null);
     setBusyId(workoutId);
     try {
-      await cancelOrDeleteWorkout(workoutId);
+      await cancelOrDeleteWorkout(workoutId, instanceId);
       if (selectedWorkoutId === workoutId) setSelectedWorkoutId(null);
       // Storico e metriche leggono le stesse serie: si rifanno insieme.
       invalidateAllWorkouts();

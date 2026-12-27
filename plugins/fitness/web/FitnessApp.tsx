@@ -7,6 +7,7 @@ import {
 } from "@/core/data";
 import { AppWorkspace, type WorkspacePanelState } from "@/core/layout/AppWorkspace";
 import { useFitnessKeys } from "./fitnessApi";
+import { useActiveFitnessInstance } from "./useActiveFitnessInstance";
 import {
   FitnessDraftContext,
   type FitnessAgentId,
@@ -24,7 +25,8 @@ import { fitnessManifest } from "./manifest";
 export default function FitnessApp() {
   const queryClient = useQueryClient();
   const userId = useCurrentUserId();
-  const keys = useFitnessKeys();
+  const { instanceId } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
   const panelState = useRef<WorkspacePanelState | null>(null);
   const [draft, setDraft] = useState<{
     text: string;

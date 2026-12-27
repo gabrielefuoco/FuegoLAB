@@ -108,27 +108,32 @@ export const chatHistoryKeys = {
 };
 
 /**
- * Le chiavi del fitness, **risolte** per l'utente: dodici voci, e ripetere `userId`
- * dodici volte a ogni call site è il modo più facile per dimenticarne una.
+ * Le chiavi del fitness, **risolte** per utente e (quando nota) per istanza:
+ * senza `instanceId` restituisce il prefisso dell'utente (`["fitness", userId]`), così
+ * `surfaceRoots` invalida tutte le istanze insieme.
  */
-export function fitnessKeys(userId: string) {
+export function fitnessKeys(userId: string, instanceId?: string | null) {
+  const id = instanceId?.trim();
+  const base = id
+    ? (["fitness", userId, "instance", id] as const)
+    : (["fitness", userId] as const);
   return {
-    root: ["fitness", userId] as const,
-    profileCompleteness: ["fitness", userId, "profile", "completeness"] as const,
-    exercises: ["fitness", userId, "exercises"] as const,
-    templates: ["fitness", userId, "templates"] as const,
-    activeWorkout: ["fitness", userId, "workouts", "active"] as const,
-    todaySchedule: ["fitness", userId, "workouts", "today"] as const,
-    completedWorkouts: ["fitness", userId, "workouts", "completed"] as const,
-    plannedWorkouts: ["fitness", userId, "workouts", "planned"] as const,
-    workoutDetail: (id: string) =>
-      ["fitness", userId, "workouts", "detail", id] as const,
+    root: base,
+    profileCompleteness: [...base, "profile", "completeness"] as const,
+    exercises: [...base, "exercises"] as const,
+    templates: [...base, "templates"] as const,
+    activeWorkout: [...base, "workouts", "active"] as const,
+    todaySchedule: [...base, "workouts", "today"] as const,
+    completedWorkouts: [...base, "workouts", "completed"] as const,
+    plannedWorkouts: [...base, "workouts", "planned"] as const,
+    workoutDetail: (workoutId: string) =>
+      [...base, "workouts", "detail", workoutId] as const,
     metrics: (windowDays: number) =>
-      ["fitness", userId, "metrics", windowDays] as const,
-    nutritionState: ["fitness", userId, "nutrition-state"] as const,
-    checkins: ["fitness", userId, "checkins"] as const,
-    activePlan: ["fitness", userId, "plans", "active"] as const,
-    recipes: ["fitness", userId, "recipes"] as const,
+      [...base, "metrics", windowDays] as const,
+    nutritionState: [...base, "nutrition-state"] as const,
+    checkins: [...base, "checkins"] as const,
+    activePlan: [...base, "plans", "active"] as const,
+    recipes: [...base, "recipes"] as const,
   };
 }
 

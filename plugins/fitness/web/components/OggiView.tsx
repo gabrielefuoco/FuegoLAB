@@ -25,6 +25,7 @@ import {
   roundStep,
 } from "../fitnessUtils";
 import type { FitnessAgentId } from "../fitnessDraftContext";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 export interface OggiViewProps {
   onOpenChatDraft: (text: string, agentId: FitnessAgentId) => void;
@@ -96,26 +97,31 @@ function getTodayWeeklySlots(plan: NutritionPlanDto | null) {
  * le sue card HITL.
  */
 export function OggiView({ onOpenChatDraft }: OggiViewProps) {
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
 
   const { data: profileData } = useQuery<ProfileCompletenessResponse>({
     queryKey: keys.profileCompleteness,
-    queryFn: fetchProfileCompleteness,
+    queryFn: () => fetchProfileCompleteness(instanceId),
+    enabled: ready,
   });
 
   const {
     data: nutritionState,
-    isLoading: loadingNutrition,
+    isLoading: loadingNutritionQuery,
     isError: errorNutrition,
     refetch: refetchNutrition,
   } = useQuery<NutritionStateDto>({
     queryKey: keys.nutritionState,
-    queryFn: fetchNutritionState,
+    queryFn: () => fetchNutritionState(instanceId),
+    enabled: ready,
   });
+  const loadingNutrition = !ready || loadingNutritionQuery;
 
   const { data: activePlan } = useQuery<NutritionPlanDto | null>({
     queryKey: keys.activePlan,
-    queryFn: fetchActivePlan,
+    queryFn: () => fetchActivePlan(instanceId),
+    enabled: ready,
   });
 
   const completeness = profileData?.completeness;

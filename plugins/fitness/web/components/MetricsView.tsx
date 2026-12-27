@@ -23,6 +23,7 @@ import {
   groupMetricsByMuscle,
   roundStep,
 } from "../fitnessUtils";
+import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
 
 export interface MetricsViewProps {
   onOpenChatDraft: (text: string, agentId: "gym-coach" | "dietitian") => void;
@@ -35,7 +36,8 @@ const WINDOW_OPTIONS = [
 ] as const;
 
 export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
-  const keys = useFitnessKeys();
+  const { instanceId, ready } = useActiveFitnessInstance();
+  const keys = useFitnessKeys(instanceId);
   const [windowStr, setWindowStr] = useState<"28" | "42" | "90">("42");
   const [muscleFilter, setMuscleFilter] = useState<string>("all");
   const [expandedRmKey, setExpandedRmKey] = useState<string | null>(null);
@@ -44,13 +46,15 @@ export function MetricsView({ onOpenChatDraft }: MetricsViewProps) {
 
   const {
     data: metrics,
-    isLoading,
+    isLoading: isLoadingMetrics,
     isError,
     refetch,
   } = useQuery<GymMetricsSummaryDto>({
     queryKey: keys.metrics(windowDays),
-    queryFn: () => fetchGymMetrics(windowDays),
+    queryFn: () => fetchGymMetrics(windowDays, instanceId),
+    enabled: ready,
   });
+  const isLoading = !ready || isLoadingMetrics;
 
   const groupedByMuscle = useMemo(() => {
     if (!metrics) return [];

@@ -80,6 +80,41 @@ describe("chiavi per utente", () => {
       chatKeys.messages(UTENTE, "b"),
     );
   });
+
+  test("le chiavi fitness sono separate per istanza e sotto la root utente", () => {
+    const a = fitnessKeys(UTENTE, "inst-a");
+    const b = fitnessKeys(UTENTE, "inst-b");
+    const rootUtente = fitnessKeys(UTENTE).root;
+    const coppie: Array<[string, readonly unknown[], readonly unknown[]]> = [
+      ["root", a.root, b.root],
+      ["profileCompleteness", a.profileCompleteness, b.profileCompleteness],
+      ["exercises", a.exercises, b.exercises],
+      ["templates", a.templates, b.templates],
+      ["activeWorkout", a.activeWorkout, b.activeWorkout],
+      ["todaySchedule", a.todaySchedule, b.todaySchedule],
+      ["completedWorkouts", a.completedWorkouts, b.completedWorkouts],
+      ["plannedWorkouts", a.plannedWorkouts, b.plannedWorkouts],
+      ["workoutDetail", a.workoutDetail("w-1"), b.workoutDetail("w-1")],
+      ["metrics", a.metrics(42), b.metrics(42)],
+      ["nutritionState", a.nutritionState, b.nutritionState],
+      ["checkins", a.checkins, b.checkins],
+      ["activePlan", a.activePlan, b.activePlan],
+      ["recipes", a.recipes, b.recipes],
+    ];
+    for (const [nome, keyA, keyB] of coppie) {
+      expect([nome, keyHasUser(keyA, UTENTE)]).toEqual([nome, true]);
+      expect([nome, keyHasUser(keyB, UTENTE)]).toEqual([nome, true]);
+      expect([nome, keyA.includes("inst-a")]).toEqual([nome, true]);
+      expect([nome, keyB.includes("inst-b")]).toEqual([nome, true]);
+      expect([nome, keyA.slice(0, rootUtente.length)]).toEqual([nome, rootUtente]);
+      expect([nome, keyB.slice(0, rootUtente.length)]).toEqual([nome, rootUtente]);
+      expect([nome, JSON.stringify(keyA)]).not.toEqual([nome, JSON.stringify(keyB)]);
+    }
+    // Anche un instanceId che coincide col nome di una foglia non collide col default.
+    expect(fitnessKeys(UTENTE, "workouts").activeWorkout).not.toEqual(
+      fitnessKeys(UTENTE).activeWorkout,
+    );
+  });
 });
 
 describe("surfaceRoots", () => {
