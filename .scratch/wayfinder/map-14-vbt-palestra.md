@@ -27,8 +27,9 @@ Fitness (i token bridge/analyzer sono configurazione host-level in `.env`, non s
 ## Decisions so far
 
 Prese con la persona il 2026-12-27 (ask_user_question):
-- **avvio serie**: dopo l'aggancio e i primi blocchi stabili, countdown breve + beep e marker
-  `VAI` che azzera il conteggio live; i movimenti di preparazione restano fuori;
+- **avvio serie**: dopo l'aggancio e i primi blocchi stabili, countdown **automatico** 3-2-1
+  (un tick al secondo, beep) e marker `VAI` che azzera il conteggio live; nessun tocco
+  "Pronto"; i movimenti di preparazione restano fuori;
 - **rete**: MVP **online-only** verso il mate (Telegram/Tailscale/dati mobili); nessuna modalità
   offline con sync;
 - **analizzatore**: servizio host separato sul mate (`/srv/airpods-vbt`, systemd, Python 3.13);
@@ -49,6 +50,11 @@ Default concordati (se non obiettati):
 - RPE personale lato FuegoLAB, dopo soglia minima (10 serie con RPE dichiarato), con shrinkage
   sulla stima base.
 - correzioni in MVP nel referto prima di `Registra`; modifica di serie già salvata fuori MVP.
+- nel referto, reps default = reps sistema e RPE default = **stima del sistema**
+  (`rpePersonal ?? rpeBase`), modificabile: se l'utente corregge si salvano entrambe le voci.
+- uscita dal referto senza `Registra`: conferma esplicita (`Esci senza registrare?`); se la PWA
+  viene chiusa non c'è conferma. Le catture **non si eliminano mai**: restano archiviate
+  (CSV + referto, senza serie collegata) e leggibili dall'agente.
 
 ## Notes
 - **Prototipo B approvato**: token e ruoli di `DESIGN.md` (Alabastro, Newsreader/Inter/JetBrains

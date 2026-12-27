@@ -119,7 +119,7 @@ Tutto in `.scratch/wayfinder/` (convenzioni `TRACKER.md`):
     blocked_by 257)
   - `259-fitness-vbt-rpe-calibrazione.md` — RPE personale ridge/soglia 10/shrinkage (M21)
 
-Ordine: **253 → 254 → 255 → 257 → 258**; **256** dopo 254; **259** dopo 254+255.
+Ordine: **253 → 254 → 255 → 257 → 258**; **256** dopo 254; **259** dopo 255 (transitivo).
 `frontier.sh M20` oggi mostra solo 253 (le altre sono bloccate dalle dipendenze).
 Il ticket 255 è bloccato anche dal 242 (client fitness che passa `?instance=`): senza, in
 multi-istanza la misura userebbe la Palestra di default. Il repo sul mate è una copia `tar`

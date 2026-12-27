@@ -109,6 +109,12 @@ Regressione ridge sul residuo:
 
 ## Risks
 
+- **RPE dichiarato = stima per default** (scelta del 2026-12-27 in 255: il campo parte da
+  `rpePersonal ?? rpeBase` e l'utente lo corregge solo se serve): in molti set `rpe_utente`
+  coinciderà con la stima, quindi `d = rpe_utente - est_rpe_base ≈ 0` dominerà il dataset e il
+  modello imparerà a confermare sé stesso. In 259: distinguere i set in cui l'utente ha
+  davvero cambiato il valore (o registrare se l'ha toccato) e trattare i confermati come
+  evidenza debole / peso ridotto; documentarlo nella nota del referto.
 - Pochi dati (10–20 serie) e forte confondimento carico/rep range: il ridge/shrinkage deve
   restare prudente; non presentare la personale come verità e non scendere sotto la soglia.
 - Feature mancante (load/e1rm assente): il modello deve degradare con `load_frac=0` e dirlo nei

@@ -44,6 +44,12 @@ Dipende dal servizio analyzer host di `airpods-vbt` (ticket `airpods-vbt/.scratc
   viene ricreata con un'altra subnet, aggiornare l'IP nei due URL e il bind
   `VBT_LISTEN_HOST` sul mate. Non esporre nuove porte su Internet; il traffico resta
   container→gateway host con Bearer.
+  - *Hardening consigliato*: la rete `default` oggi non è dichiarata nel compose, quindi la
+    subnet la assegna Docker e un `down`/`up` (o un'altra rete creata nel frattempo) può
+    cambiare il gateway. Dichiarare `networks: default: ipam: config: [{subnet: …}]` con una
+    subnet fissa (verificando che non collida: `docker network ls`/`inspect`) rende
+    `172.22.0.1` (o l'IP scelto) stabile e il bind dell'analyzer non si rompe in silenzio.
+    In alternativa, tenere lo smoke `/health` dal container come controllo post-deploy.
 - Verificare che i token non compaiano in log, risposte API, bundle web o `docker inspect` in
   chiaro più del necessario (env del container accettata come esistente; non stamparli).
 - Garantire la directory archivio `/app/data/vbt` (creata dal servizio, owner `bun`/uid 1000,

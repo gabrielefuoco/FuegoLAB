@@ -62,7 +62,9 @@ su telefono occupa il pannello), con:
 - **ready / countdown + beep**: quando il server passa `ready`, la UI mostra `Pronti` e un
   countdown breve (3-2-1, ~1 s) con beep via Web Audio (senza asset/permessi; se AudioContext
   non disponibile procede silenziosamente); allo scadere chiama `POST /captures/:id/start`
-  (marker VAI) e passa a `live`. Se l’utente preme back durante il countdown annulla.
+  (marker VAI) e passa a `live`. Countdown **automatico** appena il server dice `ready`:
+  3-2-1, un tick al secondo con beep (~3 s in tutto; niente tocco "Pronto"), `VAI` all’ultimo.
+  Se l’utente preme back durante il countdown annulla.
 - **live**: kicker `Serie N`, titolo esercizio in `text-display` serif, `peso · rep target @
   RPE`; conteggio rep grande mono; waveform sobria; frase che il conteggio live è indicativo e
   la fine la decide il segnale; pulsante pieno `Termina serie`; polling `GET /captures/:id`
@@ -78,15 +80,22 @@ su telefono occupa il pannello), con:
   medio cm **solo se `romReliable`**, altrimenti `ROM —` senza cm; MCV media m/s + VL %); note
   deterministiche dal server (inclusa la nota sul `romFallback`/`romSource` se ROM non
   affidabile; niente cm nella colonna ROM della tabella per rep se non affidabile);
-  sezione `La tua serie`: stepper reps (default = reps sistema) e RPE (default = RPE del draft
-  corrente/target), con testo `Sistema: X` / `personale Y su N serie`; se diversi mostra la
-  frase di conservazione entrambi (nessun badge; niente sovrascrittura); tabella per rep
-  (ROM, MCV, Vpeak, mini-barra MCV); `Rifai` (annulla e riparte) e `Registra serie` (pieno).
+  sezione `La tua serie`: stepper reps (default = reps sistema) e RPE (**default = stima del
+  sistema**, `rpePersonal ?? rpeBase`), con testo `Sistema: X` / `personale Y su N serie`; se
+  l’utente lo corregge si salvano **entrambe** le voci (utente in `workout_sets`, sistema nello
+  snapshot) e si mostra la frase di conservazione entrambi (nessun badge; niente
+  sovrascrittura); tabella per rep (ROM, MCV, Vpeak, mini-barra MCV); `Rifai` (annulla e
+  riparte) e `Registra serie` (pieno).
 - **saved**: `Registra serie` chiama `logWorkoutSet` con `vbtCaptureId` e i valori utente
   (weightKg dal draft, reps/RPE corretti); al successo chiude la schermata, invalida
   `activeWorkout`/planned/completed/today, riusa il flusso esistente di fine serie (recupero,
   suggerimento prossima serie, eventuale foglio fine sessione), mostra toast
   `Serie N registrata · sistema e utente salvati`.
+- **uscita dal referto senza `Registra serie`** (tasto back): conferma esplicita (`Esci senza
+  registrare?`) → la cattura resta archiviata (CSV + referto, fase `result`, nessuna serie
+  collegata) ed è leggibile/rianalizzabile dall’agente. Se la PWA viene chiusa o uccisa non
+  c’è conferma possibile: la cattura resta comunque (la tiene il server). **Le catture non si
+  eliminano.**
 - **errori**: phase `error`, errore rete/HTTP, capture scaduta: messaggio in italiano con
   `Riprova`/`Chiudi`; nessuno schermo bianco; il polling si ferma su unmount.
 

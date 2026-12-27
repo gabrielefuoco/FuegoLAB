@@ -81,6 +81,10 @@ dell’istanza; i segreti restano lato server).
   - `result`: analisi salvata; `error`: errore con messaggio; `cancelled`: annullato.
   - Se il bridge/device si disconnette: la fase resta tracciata e l’errore arriva con messaggio
     recuperabile; niente perdita di dati se la sessione poi si chiude (receiver tiene 90 s).
+    Il receiver scrive il CSV a ogni batch (`flush()` per batch) e la sessione resta `streaming`
+    fino a `DISCONNECT_FINALIZE_S` (90 s): non aspettare 90 s. Allo scadere dell’attesa breve
+    (~10 s) su `done`, il CSV già scaricabile è consistente → si scarica e si analizza come
+    parziale, con nota deterministica (stesso ramo del `timed_out`).
 - `POST /api/fitness/vbt/captures/:id/start` (fase `ready`): chiama analyzer
   `POST /v1/live/<sid>/mark` (marker `VAI`), registra `start_hint`/timestamp se serve e passa a
   `live`; idempotente se già `live`. Se fase sbagliata → 409.
@@ -95,7 +99,9 @@ dell’istanza; i segreti restano lato server).
 - `POST /api/fitness/vbt/captures/:id/cancel` (o `DELETE`): ferma stream se attivo, libera il
   lock, marca `cancelled`; non analizza né elimina snapshot già creati.
 - Timeout massimo cattura 120 s: allo scadere il server esegue da solo lo stesso giro di
-  `terminate` (senza intervento PWA). Se ci sono dati/rep: fase `result` con nota deterministica
+  `terminate` (senza intervento PWA). Il bridge chiude da sé la sessione (`end_reason: timer`,
+  timer del device Android, `BridgeService`): il caso 120 s è quindi normalmente un `done`
+  legittimo, non un errore. Se ci sono dati/rep: fase `result` con nota deterministica
   “cattura interrotta al limite di 120 s” e flag `timed_out` nel DTO; CSV archiviato. Se è scaduta
   in `connecting` senza righe: fase `error` con messaggio “nessun segnale entro 120 s” e
   `Riprova`; CSV vuoto archiviato comunque. La PWA può riprendere lo stato con GET.
