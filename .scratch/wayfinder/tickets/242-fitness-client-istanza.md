@@ -2,12 +2,12 @@
 id: 242
 title: "Fitness: il client web passa ?instance= (le viste leggono solo la Palestra di default)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: agy
 blocked_by: []
 milestone: M18
 created: 2026-12-23
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -49,3 +49,17 @@ due posti diversi.
   contesto/parametro chiaro, non con una variabile globale muta.
 - Il pannello non riceve props (`panel.component` nel manifest): l'istanza attiva arriva dal
   guscio (stesso canale della chat) o da un context del plugin.
+
+## Resolution
+
+Chiuso il 2026-12-27. `useActiveFitnessInstance` delega a `useActiveInstance("fitness", …)` del
+Core (stessa fonte del guscio: URL, localStorage, lista istanze) con flag `ready`;
+`withInstance` in `fitnessApi.ts` passa `?instance=<id>` a tutte le 18 funzioni API e le 7 viste
+(Oggi, Piano, Ricette, Corpo, Allenamento, Storico, Metriche) lo leggono dal hook, con
+`enabled: ready`. `fitnessKeys(userId, instanceId?)` in `web/src/core/data/keys.ts` separa per
+istanza (`["fitness", userId, "instance", id, …]`) mantenendo la root utente per
+`surfaceRoots`/invalidazione. `PalestraPanel`/`NutrizionePanel` fanno keying dello stato UI
+su `instanceId`, cambiare istanza azzera fogli/timer/filtri. Test: due istanze nel vero
+`AppWorkspace`, cambio dal rail, `?instance=` su letture e mutazioni, lista vuota → default
+«Palestra». Verifica: typecheck 0, `bun test plugins/fitness web/src/core/data` 150 pass,
+`build:web` verde. Nessuna UI nuova, nessuna modifica server.
