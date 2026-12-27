@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
-import { Button, ErrorBanner } from "@/core/ui";
 import {
   postFilmPreview,
   type FilmExploreEntryDto,
@@ -10,8 +8,8 @@ import {
   type FilmPreviewResponseDto,
 } from "./api";
 
-/** Numero massimo di poster mostrati nella striscia di anteprima di ogni catalogo. */
-export const EXPLORE_PREVIEW_LIMIT = 8;
+/** Numero massimo di poster mostrati nella griglia di anteprima di ogni catalogo. */
+export const EXPLORE_PREVIEW_LIMIT = 12;
 
 /** Limite di richieste `postFilmPreview` contemporanee per non sovraccaricare YACA. */
 const EXPLORE_PREVIEW_CONCURRENCY = 3;
@@ -39,25 +37,6 @@ export function exploreFonteLabel(fonte: FilmExploreFonte): string {
       return t("film.exploreFonteCreazione");
     case "preset":
       return t("film.exploreFontePreset");
-  }
-}
-
-function tagliatiLabel(key: string): string {
-  switch (key) {
-    case "ita":
-      return t("film.tagliatiIta");
-    case "kids":
-      return t("film.tagliatiKids");
-    case "genere":
-      return t("film.tagliatiGenere");
-    case "gia_visto":
-      return t("film.tagliatiGiaVisto");
-    case "qualita":
-      return t("film.tagliatiQualita");
-    case "collezioni":
-      return t("film.tagliatiCollezioni");
-    default:
-      return key;
   }
 }
 
@@ -197,22 +176,22 @@ export function useCatalogPreviewQueue(instanceId: string, resetKey: string) {
  */
 export function useLazyPreviewObserver(
   ref: React.RefObject<HTMLElement | null>,
-  entry: FilmExploreEntryDto,
-  isExpanded: boolean,
+  entry: FilmExploreEntryDto | undefined,
+  enabled: boolean,
   previewState: PreviewCacheState | undefined,
-  onVisible: (entry: FilmExploreEntryDto) => void,
+  onVisible: ((entry: FilmExploreEntryDto) => void) | undefined,
 ) {
   const entryRef = useRef(entry);
   entryRef.current = entry;
 
   useEffect(() => {
-    if (!isExpanded || previewState !== undefined) {
+    if (!enabled || !entry || !onVisible || previewState !== undefined) {
       return;
     }
 
     const node = ref.current;
     if (!node || typeof IntersectionObserver === "undefined") {
-      onVisible(entryRef.current);
+      onVisible(entry);
       return;
     }
 
@@ -223,7 +202,7 @@ export function useLazyPreviewObserver(
         if (entries.some((item) => item.isIntersecting)) {
           triggered = true;
           observer.disconnect();
-          onVisible(entryRef.current);
+          if (entryRef.current) onVisible(entryRef.current);
         }
       },
       { rootMargin: "120px 0px" },
@@ -231,123 +210,5 @@ export function useLazyPreviewObserver(
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [entry.id, isExpanded, onVisible, previewState, ref]);
-}
-
-export function CatalogPreviewStrip({
-  state,
-  onRetry,
-  showYear = true,
-  posterWidthClass = "w-20",
-  showDiagnosis = true,
-}: {
-  state?: PreviewCacheState;
-  onRetry: () => void;
-  showYear?: boolean;
-  posterWidthClass?: string;
-  showDiagnosis?: boolean;
-}) {
-  if (!state || state.status === "loading") {
-    return (
-      <div className="flex items-center gap-2 py-1 text-micro text-secondary">
-        <Loader2
-          className="h-3.5 w-3.5 shrink-0 animate-spin text-accent"
-          aria-hidden="true"
-        />
-        <span>{t("film.explorePreviewLoading")}</span>
-      </div>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <div className="space-y-2">
-        <ErrorBanner message={state.message} />
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          {t("film.retryButton")}
-        </Button>
-      </div>
-    );
-  }
-
-  const { cards, diagnosi } = state.data;
-  const visibleCards = cards.slice(0, EXPLORE_PREVIEW_LIMIT);
-  const tagliatiEntries = Object.entries(diagnosi.tagliati).filter(
-    ([, count]) => count > 0,
-  );
-
-  if (visibleCards.length === 0) {
-    return (
-      <div
-        data-testid="film-explore-preview-empty"
-        className="space-y-1 border-l-2 border-subtle py-1 pl-3 text-micro text-secondary"
-      >
-        <p className="font-medium text-primary">
-          {t("film.explorePreviewEmpty")}
-        </p>
-        {showDiagnosis ? (
-          <>
-            <p className="text-data tabular-nums">
-              {t("film.explorePreviewDiagnosis", {
-                candidati: diagnosi.candidati,
-                entrati: diagnosi.entrati,
-              })}
-            </p>
-            {tagliatiEntries.length > 0 ? (
-              <p className="text-data tabular-nums">
-                {t("film.explorePreviewFilteredOut")}:{" "}
-                {tagliatiEntries
-                  .map(([key, count]) => `${tagliatiLabel(key)}: ${count}`)
-                  .join(" · ")}
-              </p>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-    );
-  }
-
-  return (
-    <div data-testid="film-explore-preview" className="space-y-1.5">
-      <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
-        {visibleCards.map((card) => (
-          <div key={card.id} className={`${posterWidthClass} shrink-0 space-y-1`}>
-            <div
-              className={`aspect-[2/3] ${posterWidthClass} overflow-hidden rounded-control border border-subtle bg-elevated`}
-            >
-              {card.poster ? (
-                <img
-                  src={card.poster}
-                  alt={card.titolo ?? t("film.rowUntitled")}
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                  {t("film.rowNoPosterFallback")}
-                </div>
-              )}
-            </div>
-            <p
-              className="line-clamp-2 text-micro font-medium leading-tight text-primary"
-              title={card.titolo ?? undefined}
-            >
-              {card.titolo ?? t("film.rowUntitled")}
-            </p>
-            {showYear && card.anno ? (
-              <p className="text-data text-muted tabular-nums">{card.anno}</p>
-            ) : null}
-          </div>
-        ))}
-      </div>
-      {showDiagnosis ? (
-        <p className="text-data text-muted tabular-nums">
-          {t("film.explorePreviewDiagnosis", {
-            candidati: diagnosi.candidati,
-            entrati: diagnosi.entrati,
-          })}
-        </p>
-      ) : null}
-    </div>
-  );
+  }, [enabled, entry?.id, onVisible, previewState, ref]);
 }
