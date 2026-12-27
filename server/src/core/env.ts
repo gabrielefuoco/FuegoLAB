@@ -175,9 +175,9 @@ export function parseEnv(
   if (signupMode === "invite") {
     if (!inviteCode) {
       errors.push("INVITE_CODE: obbligatorio quando SIGNUP_MODE=invite");
-    } else if (inviteCode.length < 12) {
+    } else if (inviteCode.length < 24) {
       errors.push(
-        "INVITE_CODE: deve avere almeno 12 caratteri quando SIGNUP_MODE=invite",
+        "INVITE_CODE: deve avere almeno 24 caratteri quando SIGNUP_MODE=invite",
       );
     }
   }

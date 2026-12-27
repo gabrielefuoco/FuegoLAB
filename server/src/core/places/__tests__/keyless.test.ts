@@ -75,7 +75,7 @@ describe("pipeline posti keyless (ticket 249)", () => {
   test("l'env del Core ignora le vecchie variabili Google: niente `places`, nessun errore", () => {
     const parsed = parseEnv({
       BETTER_AUTH_SECRET: "x".repeat(48),
-      INVITE_CODE: "invito-di-prova-lungo",
+      INVITE_CODE: "invito-di-prova-lungo-24+",
       LLM_PROVIDER: "pi",
       LLM_MODEL: "test-model",
       OPENCODE_API_KEY: "sk-test",

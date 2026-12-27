@@ -131,6 +131,27 @@ describe("composition root: parseEnv + createCore", () => {
     );
   });
 
+  test("INVITE_CODE: sotto i 24 caratteri è rifiutato, 24 caratteri basta", () => {
+    const base = {
+      PORT: "3000",
+      DATA_DIR: "/tmp/x",
+      DB_PATH: "/tmp/x/app.db",
+      BETTER_AUTH_URL: "https://lab.gabrielefuoco.dev",
+      BETTER_AUTH_SECRET: "segreto-di-test-lungo-almeno-32-byte!!",
+      SIGNUP_MODE: "invite",
+      LLM_PROVIDER: "pi",
+      LLM_MODEL: "test-model",
+      OPENCODE_API_KEY: "test-key",
+    };
+    const short = parseEnv({ ...base, INVITE_CODE: "a".repeat(23) });
+    expect(short.ok).toBe(false);
+    if (short.ok) return;
+    expect(short.errors.some((e) => e.includes("INVITE_CODE"))).toBe(true);
+
+    const exact = parseEnv({ ...base, INVITE_CODE: "a".repeat(24) });
+    expect(exact.ok).toBe(true);
+  });
+
   test("parseEnv valido restituisce un Env completo (publicDir incluso)", () => {
     const dir = tempDir("pos-core-env-");
     const env = makeEnv(dir);
