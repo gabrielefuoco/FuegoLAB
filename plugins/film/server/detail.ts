@@ -27,7 +27,7 @@ export interface FilmTrailer {
 }
 
 export interface FilmDetail {
-  tmdbId: number;
+  tmdbId: number | null;
   medium: FilmMedium;
   titolo: string;
   anno: string | null;
@@ -273,6 +273,63 @@ export function buildStremioMetaUrl(
   return `${cleanHost}/${encodeURIComponent(userHandle)}/meta/${medium}/tmdb:${medium}:${tmdbId}.json`;
 }
 
+/** Costruisce l'URL pubblico del meta Stremio su YACA usando un id arbitrario (es. IMDb `tt0133093`). */
+export function buildStremioMetaUrlById(
+  hostUrl: string,
+  userHandle: string,
+  medium: FilmMedium,
+  rawId: string,
+): string {
+  const cleanHost = hostUrl.replace(/\/+$/, "");
+  return `${cleanHost}/${encodeURIComponent(userHandle)}/meta/${medium}/${encodeURIComponent(rawId)}.json`;
+}
+
+export type ParsedCardId =
+  | { kind: "tmdb"; tmdbId: number; idMedium?: FilmMedium }
+  | { kind: "imdb"; id: string };
+
+/** Estrae un `tmdbId` numerico positivo da un id stringa (`tmdb:603`, `tmdb:movie:603`, `tv:79788`, ecc.). */
+export function extractTmdbIdFromString(raw: string): number | null {
+  const trimmed = raw.trim();
+  const match =
+    trimmed.match(/^tmdb:(?:(?:movie|tv|series):)?(\d+)$/i) ??
+    trimmed.match(/^(?:movie|tv|series):(\d+)$/i);
+  if (!match) return null;
+  return parseTmdbId(match[1]);
+}
+
+/**
+ * Interpreta un `cardId` proveniente dalle card catalogo di YACA:
+ * - `tmdb:<n>`, `tmdb:movie:<n>`, `tmdb:tv:<n>`, `tmdb:series:<n>`
+ * - `movie:<n>`, `tv:<n>`, `series:<n>`
+ * - `tt<digits>` (IMDb)
+ */
+export function parseCardId(raw: unknown): ParsedCardId | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const tmdbMatch =
+    trimmed.match(/^tmdb:(?:(movie|tv|series):)?(\d+)$/i) ??
+    trimmed.match(/^(movie|tv|series):(\d+)$/i);
+  if (tmdbMatch) {
+    const tmdbId = parseTmdbId(tmdbMatch[2]);
+    if (tmdbId === null) return null;
+    const idMedium = tmdbMatch[1] ? normalizeFilmMedium(tmdbMatch[1]) ?? undefined : undefined;
+    return {
+      kind: "tmdb",
+      tmdbId,
+      ...(idMedium ? { idMedium } : {}),
+    };
+  }
+
+  if (/^tt\d+$/i.test(trimmed)) {
+    return { kind: "imdb", id: trimmed.toLowerCase() };
+  }
+
+  return null;
+}
+
 function resolvePosterUrl(raw: unknown, hostUrl: string): string | null {
   const value = asNonEmptyString(raw);
   if (!value) return null;
@@ -342,7 +399,7 @@ function parseTrailer(raw: unknown): FilmTrailer | null {
  */
 export function normalizeStremioMeta(
   rawMeta: unknown,
-  tmdbId: number,
+  tmdbId: number | null,
   medium: FilmMedium,
   hostUrl: string,
 ): FilmDetail | null {
@@ -350,6 +407,12 @@ export function normalizeStremioMeta(
   const meta = asRecord(rawMeta);
   const titolo = asNonEmptyString(meta.name) ?? asNonEmptyString(meta.title);
   if (!titolo) return null;
+
+  const resolvedTmdbId =
+    tmdbId !== null
+      ? tmdbId
+      : parseTmdbId(meta.tmdbId ?? meta.tmdb_id) ??
+        (typeof meta.id === "string" ? extractTmdbIdFromString(meta.id) : null);
 
   const generi = parseGenres(meta.genres);
   const originalLang = asNonEmptyString(meta.original_language)?.toLowerCase() ?? null;
@@ -366,7 +429,7 @@ export function normalizeStremioMeta(
             : undefined;
 
   return {
-    tmdbId,
+    tmdbId: resolvedTmdbId,
     medium,
     titolo,
     anno: asNonEmptyString(meta.releaseInfo),
@@ -384,11 +447,7 @@ function extractTmdbIdFromCard(card: YacaPreviewCard): number | null {
   if (typeof card.tmdbId === "number" && Number.isSafeInteger(card.tmdbId) && card.tmdbId > 0) {
     return card.tmdbId;
   }
-  const match =
-    card.id.match(/^tmdb:(?:(?:movie|tv|series):)?(\d+)$/i) ??
-    card.id.match(/^(?:movie|tv|series):(\d+)$/i);
-  if (!match) return null;
-  return parseTmdbId(match[1]);
+  return extractTmdbIdFromString(card.id);
 }
 
 export function createFilmDetailService(options: FilmDetailServiceOptions) {
@@ -480,6 +539,81 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
     return detail;
   };
 
+  /**
+   * Risolve una scheda partendo da un `cardId` (`tmdb:603`, `tmdb:movie:603`, `movie:603`,
+   * `tv:79788`, `series:79788`, `tt0133093`). Se `mediumRaw` è omesso usa il medium
+   * codificato nel `cardId` (o `"movie"` come default).
+   */
+  const getDetailByCardIdForInstance = async (
+    instanceId: string,
+    cardIdRaw: unknown,
+    mediumRaw?: unknown,
+  ): Promise<FilmDetail> => {
+    const parsed = parseCardId(cardIdRaw);
+    if (!parsed) {
+      throw new YacaApiError({
+        code: "richiesta_non_valida",
+        message:
+          "Parametro id mancante o non valido (attesi tmdb:<id>, movie:<id>, tv:<id>, series:<id> o tt<id>).",
+        status: 400,
+        kind: "http",
+      });
+    }
+
+    const hasExplicitMedium =
+      mediumRaw !== undefined &&
+      mediumRaw !== null &&
+      !(typeof mediumRaw === "string" && !mediumRaw.trim());
+    const medium = hasExplicitMedium
+      ? parseMedium(mediumRaw)
+      : parsed.kind === "tmdb" && parsed.idMedium
+        ? parsed.idMedium
+        : "movie";
+    if (medium === null) {
+      throw new YacaApiError({
+        code: "richiesta_non_valida",
+        message: "Parametro medium non valido (attesi: movie, series).",
+        status: 400,
+        kind: "http",
+      });
+    }
+
+    if (parsed.kind === "tmdb") {
+      return getDetailForInstance(instanceId, parsed.tmdbId, medium);
+    }
+
+    const cacheKey = `${instanceId}:${medium}:id:${parsed.id}`;
+    const cached = readCache(cacheKey);
+    if (cached) return cached;
+
+    const install = await yaca.getInstallInfoForInstance(instanceId);
+    const userHandle = install.userId ?? install.addonUuid;
+    if (!userHandle) {
+      throw new YacaApiError({
+        code: "user_handle_mancante",
+        message:
+          "Impossibile costruire l'URL della scheda su YACA: manca l'identificativo utente nel profilo.",
+        status: 502,
+        kind: "http",
+      });
+    }
+
+    const metaUrl = buildStremioMetaUrlById(install.hostUrl, userHandle, medium, parsed.id);
+    const payload = asRecord(await yaca.fetchPublicJson(metaUrl));
+    const detail = normalizeStremioMeta(payload.meta, null, medium, install.hostUrl);
+    if (!detail) {
+      throw new YacaApiError({
+        code: "non_trovato",
+        message: `Scheda non trovata su YACA per ${parsed.id} (${medium}).`,
+        status: 404,
+        kind: "http",
+      });
+    }
+
+    writeCache(cacheKey, detail);
+    return detail;
+  };
+
   const getRowWidgetForInstance = async (
     instanceId: string,
     rowIdRaw: unknown,
@@ -548,6 +682,7 @@ export function createFilmDetailService(options: FilmDetailServiceOptions) {
 
   return {
     getDetailForInstance,
+    getDetailByCardIdForInstance,
     getRowWidgetForInstance,
     clearCache: () => cache.clear(),
   };
