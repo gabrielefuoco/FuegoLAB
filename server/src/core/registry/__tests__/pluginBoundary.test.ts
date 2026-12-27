@@ -510,6 +510,7 @@ describe("migration per plugin: baseline sui DB esistenti", () => {
       // 0031: Fitness VBT con AirPods (ticket 253): `vbt_profile` su esercizi/varianti,
       // `vbt_captures`, `vbt_analyses` (immutabili), `workout_sets.vbt_capture_id` e backfill.
       "0031_fitness_vbt.sql",
+      "0032_fitness_vbt_backfill_slug.sql",
     ]);
   });
 });

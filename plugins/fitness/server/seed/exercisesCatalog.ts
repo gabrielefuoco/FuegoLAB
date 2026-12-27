@@ -3,7 +3,7 @@ import {
   type FitnessMuscleGroup,
   type VbtProfile,
 } from "@fuegolab/shared/fitness";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, like } from "drizzle-orm";
 import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
 import { instances } from "@core/db/schema";
 import { exerciseVariants, exercises } from "../schema";
@@ -832,7 +832,9 @@ export function backfillCatalogVbtProfiles(
           .where(
             and(
               eq(exercises.instanceId, instId),
-              eq(exercises.id, catalogExerciseId(instId, slug)),
+              // Lo slug in coda all'ID copre sia gli ID correnti (`cat:<instanceId>:<slug>`)
+              // sia quelli storici con un altro segmento (`cat:<chiave>:<slug>`, 0032).
+              like(exercises.id, `cat:%:${slug}`),
               isNull(exercises.vbtProfile),
             ),
           )

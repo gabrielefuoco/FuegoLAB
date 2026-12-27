@@ -897,6 +897,7 @@ describe("migration 0024 hitl_waits", () => {
       "0029_fitness_session_flags",
       "0030_places",
       "0031_fitness_vbt",
+      "0032_fitness_vbt_backfill_slug",
     ]);
     expect(
       sqlite

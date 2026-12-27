@@ -225,6 +225,13 @@
       "when": 1799290000000,
       "tag": "0031_fitness_vbt",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1799376400000,
+      "tag": "0032_fitness_vbt_backfill_slug",
+      "breakpoints": true
     }
   ]
 }

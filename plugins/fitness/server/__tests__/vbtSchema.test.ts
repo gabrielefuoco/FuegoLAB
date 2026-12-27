@@ -195,6 +195,45 @@ describe("Ticket 253 — mappatura seed esercizio → profilo VBT", () => {
     expect(fromSql).toEqual(CATALOG_VBT_PROFILES);
   });
 
+  test("la migration 0032_fitness_vbt_backfill_slug.sql riflette 1-a-1 CATALOG_VBT_PROFILES", () => {
+    const sqlText = fs.readFileSync(
+      path.join(MIGRATIONS_DIR, "0032_fitness_vbt_backfill_slug.sql"),
+      "utf8",
+    );
+    const regex = /SELECT '([^']+)' AS slug, '([^']+)' AS profile|UNION ALL SELECT '([^']+)', '([^']+)'/g;
+    const fromSql: Record<string, string> = {};
+    for (const m of sqlText.matchAll(regex)) {
+      const slug = m[1] ?? m[3]!;
+      const profile = m[2] ?? m[4]!;
+      fromSql[slug] = profile;
+    }
+    expect(fromSql).toEqual(CATALOG_VBT_PROFILES);
+  });
+
+  test("backfillCatalogVbtProfiles sistema anche gli ID storici per slug", () => {
+    const h = createMigratedHarness(false);
+    seedTwoInstances(h.sqlite);
+    h.sqlite.exec(`
+      INSERT INTO exercises
+        (id, instance_id, name, primary_muscle, secondary_muscles_json, equipment,
+         default_rep_min, default_rep_max, default_rep_target, default_target_rpe,
+         load_increment_kg, rest_seconds, archived, vbt_profile)
+      VALUES
+        ('cat:TenantKey9:military-press-bilanciere', 'inst-a', 'Military Press Bilanciere', 'shoulders', '[]', 'barbell', 5, 8, 6, 8, 2.5, 90, 0, NULL),
+        ('cat:TenantKey9:squat-bilanciere', 'inst-a', 'Squat Bilanciere', 'quads', '[]', 'barbell', 5, 8, 6, 8, 2.5, 150, 0, NULL),
+        ('cat:TenantKey9:pushdown-ai-cavi-corda', 'inst-b', 'Pushdown ai Cavi Corda', 'triceps', '[]', 'cable', 10, 15, 12, 8.5, 1.25, 90, 0, NULL);
+    `);
+    expect(backfillCatalogVbtProfiles(h.db)).toBe(2);
+    const byId = new Map(
+      (h.sqlite.query("SELECT id, vbt_profile FROM exercises").all() as Array<{ id: string; vbt_profile: string | null }>)
+        .map((r) => [r.id, r.vbt_profile]),
+    );
+    expect(byId.get("cat:TenantKey9:military-press-bilanciere")).toBe("overhead_press");
+    expect(byId.get("cat:TenantKey9:pushdown-ai-cavi-corda")).toBe("pushdown");
+    expect(byId.get("cat:TenantKey9:squat-bilanciere")).toBeNull();
+    expect(backfillCatalogVbtProfiles(h.db)).toBe(0);
+  });
+
   test("seed di una nuova istanza assegna il profilo ai 20 slug in mappa e lascia null gli altri", () => {
     const h = createMigratedHarness(false);
     seedTwoInstances(h.sqlite);
@@ -238,11 +277,16 @@ describe("Ticket 253 — migration 0031_fitness_vbt, backfill e vincoli DB", () 
         ('cat:inst-a:panca-piana-bilanciere', 'inst-a', 'Panca Piana Bilanciere', 'chest', '[]', 'barbell', 5, 8, 6, 8, 2.5, 150, 0),
         ('cat:inst-a:squat-bilanciere', 'inst-a', 'Squat Bilanciere', 'quads', '[]', 'barbell', 5, 8, 6, 8, 2.5, 150, 0),
         ('custom-panca-uuid', 'inst-a', 'Panca Piana Bilanciere', 'chest', '[]', 'barbell', 6, 10, 8, 8, 2.5, 150, 0),
-        ('cat:inst-b:pushdown-ai-cavi-corda', 'inst-b', 'Pushdown ai Cavi Corda', 'triceps', '[]', 'cable', 10, 15, 12, 8.5, 1.25, 90, 0);
+        ('cat:inst-b:pushdown-ai-cavi-corda', 'inst-b', 'Pushdown ai Cavi Corda', 'triceps', '[]', 'cable', 10, 15, 12, 8.5, 1.25, 90, 0),
+        ('cat:TenantKey9:military-press-bilanciere', 'inst-a', 'Military Press Bilanciere', 'shoulders', '[]', 'barbell', 5, 8, 6, 8, 2.5, 90, 0),
+        ('cat:TenantKey9:pushdown-ai-cavi-corda', 'inst-b', 'Pushdown ai Cavi Corda', 'triceps', '[]', 'cable', 10, 15, 12, 8.5, 1.25, 90, 0);
     `);
 
     const applied = h.restoreTarget();
-    expect(applied.pending.map((p) => p.tag)).toEqual([TARGET_TAG]);
+    expect(applied.pending.map((p) => p.tag)).toEqual([
+      TARGET_TAG,
+      "0032_fitness_vbt_backfill_slug",
+    ]);
     expect(applied.backup).not.toBeNull();
 
     const byId = new Map(
@@ -259,6 +303,9 @@ describe("Ticket 253 — migration 0031_fitness_vbt, backfill e vincoli DB", () 
     // Custom omonimo NON toccato
     expect(byId.get("custom-panca-uuid")).toBeNull();
     expect(byId.get("cat:inst-b:pushdown-ai-cavi-corda")).toBe("pushdown");
+    // ID storici con un segmento diverso dall'instance_id (`cat:<chiave>:<slug>`, migration 0032)
+    expect(byId.get("cat:TenantKey9:military-press-bilanciere")).toBe("overhead_press");
+    expect(byId.get("cat:TenantKey9:pushdown-ai-cavi-corda")).toBe("pushdown");
 
     // Backfill TS idempotente e rispetta override esplicito
     h.sqlite.exec(
