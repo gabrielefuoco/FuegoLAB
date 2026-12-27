@@ -45,7 +45,8 @@ export function createAuth(options: CreateAuthOptions) {
     trustedOrigins: options.trustedOrigins,
     emailAndPassword: {
       enabled: true,
-      minPasswordLength: 8,
+      // Handoff accesso, §3.4: senza 2FA la password è l'unica serratura.
+      minPasswordLength: 12,
     },
     session: {
       expiresIn: 60 * 60 * 24 * 30, // 30 giorni

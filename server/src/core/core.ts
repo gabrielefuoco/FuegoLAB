@@ -44,6 +44,11 @@ import { SecretsService, createSecretRoutes } from "./secrets";
 import { errorHandler, jsonError, notFoundHandler } from "./http/errors";
 import { createClientVersionGuard } from "./http/clientVersion";
 import { requestLogger } from "./http/logger";
+import {
+  createAuthThrottle,
+  createPasswordPolicy,
+} from "./http/authThrottle";
+import { securityHeaders } from "./http/securityHeaders";
 import { MetricsRegistry } from "./observability/metrics";
 import { createMetricsRoutes } from "./observability/routes";
 import { createRoutineRoutes, createWebhookRoutes } from "./routines/routes";
@@ -487,6 +492,21 @@ export function createCore(config: CoreConfig): Core {
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
   app.use("*", requestLogger);
+  // Header di base su tutto (handoff accesso, §3.6): la CSP completa della PWA resta
+  // al bordo finché non la si prova in report-only, qui c'è ciò che non rompe nulla.
+  app.use("*", securityHeaders);
+
+  // Throttle su login/registrazione (handoff accesso, §3.3) e password policy (§3.4):
+  // **prima** del handler di Better Auth, perché è l'unico punto in cui si vede
+  // l'IP del bordo (`CF-Connecting-IP`) e il corpo della richiesta.
+  const authThrottle = createAuthThrottle({
+    enabled: config.enableRateLimit !== false,
+  });
+  const passwordPolicy = createPasswordPolicy({
+    enabled: config.enableRateLimit !== false,
+  });
+  app.use("/api/auth/*", authThrottle);
+  app.use("/api/auth/*", passwordPolicy);
 
   app.get("/api/health", (c) => c.json({ ok: true }));
   // Configurazione **pubblica** (prima dell auth): la pagina di registrazione deve sapere

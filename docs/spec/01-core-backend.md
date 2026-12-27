@@ -117,7 +117,7 @@ il che rompe l'ordinamento della libreria. Un solo tipo, ovunque. Le date di dom
 betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema: coreSchema }),
   secret, baseURL, trustedOrigins,
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  emailAndPassword: { enabled: true, minPasswordLength: 12 },
   user: { additionalFields: { accentColor: { type: "string", required: false, defaultValue: "green" } } },
 })
 ```
@@ -132,6 +132,30 @@ Due middleware, non uno (transcript 5311–5400):
 Il `userId` **non è mai un parametro di un tool**: viene chiuso nella closure al momento della
 creazione dei tool per quella richiesta. È l'unica difesa reale contro prompt injection che tenti di
 leggere i dati di un altro utente.
+
+### Accesso pubblico (`lab.gabrielefuoco.dev`, handoff 2026-12-27)
+
+`lab.` è **pubblico** (nessuna app Cloudflare Access: scelta del proprietario, la difesa è il login
+dell'app). Non riaprire il gate per comodità e non rimettere `SIGNUP_MODE=open`. Il codice invito
+resta **solo** sulla registrazione: il login è email+password, senza secondo fattore.
+
+- **Throttle** (`server/src/core/http/authThrottle.ts`, montato in `core.ts` prima di `auth.handler`):
+  login → 10 fallimenti in 15 min per **IP** (`CF-Connecting-IP`, mai `X-Forwarded-For`) e 20 per
+  **email** (hash) → 429 con `Retry-After`; registrazione → 1 tentativo per IP ogni 15 min. I login
+  riusciti non consumano il budget. I fallimenti finiscono nei log come `[auth] login fallito
+  ip=… email=<hash> status=… ts=…` — mai password né codici. Non è `createUserTokenBucketLimiter`
+  (quello chiave su `user?.id`, che per il login anonimo sarebbe un secchio solo).
+- **Password policy** (`createPasswordPolicy`): min 12 caratteri, lista locale di password comuni e
+  frammenti vietati, niente email/nome dentro la password. Vale su registrazione e cambio password,
+  **non** sul login (una password vecchia e debole deve poter ancora entrare).
+- **Header** (`http/securityHeaders.ts`): `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`,
+  `CSP frame-ancestors 'none'`. HSTS non serve (`.dev` è in HSTS preload). La CSP completa della PWA
+  non c'è ancora: va provata in report-only prima di metterla.
+- **Spenti**: reset password e verifica email (non c'è un server di posta; Better Auth risponde
+  `RESET_PASSWORD_DISABLED` / `VERIFICATION_EMAIL_NOT_ENABLED`).
+- Al bordo Cloudflare c'è anche una regola WAF rate-limit su `/api/auth/sign-in*` e `/api/auth/sign-up*`
+  (5 richieste/10 s per IP): il piano free non permette finestre più lunghe, quindi è un urto, non
+  il throttle — quello vero è il middleware.
 
 ## Registry
 
