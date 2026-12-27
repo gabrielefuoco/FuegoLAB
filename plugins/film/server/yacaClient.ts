@@ -62,6 +62,10 @@ export const DEFAULT_YACA_PREVIEW_CONCURRENCY = 8;
 export const DEFAULT_YACA_PREVIEW_CACHE_TTL_MS = 60_000;
 /** Numero massimo di voci nella cache anteprime in memoria. */
 export const DEFAULT_YACA_PREVIEW_CACHE_MAX_ENTRIES = 200;
+/** TTL breve della cache categorie preset (`GET /api/configurazione/preset`). */
+export const DEFAULT_YACA_PRESET_CACHE_TTL_MS = 60_000;
+/** Numero massimo di istanze tenute nella cache categorie preset. */
+const DEFAULT_YACA_PRESET_CACHE_MAX_ENTRIES = 50;
 
 export const YACA_PROFILE_TYPES = ["generale", "anime", "bambini"] as const;
 export type YacaProfileTipo = (typeof YACA_PROFILE_TYPES)[number];
@@ -380,6 +384,7 @@ export interface YacaExploreEntry {
   id: string;
   nome: string;
   descrizione?: string;
+  categoria?: string;
   tipo: YacaExploreTipo;
   media: "movie" | "series" | null;
   stremioType: "movie" | "series" | "anime";
@@ -549,6 +554,7 @@ export interface YacaClientOptions {
   previewCacheTtlMs?: number;
   previewCacheMaxEntries?: number;
   previewConcurrency?: number;
+  presetCacheTtlMs?: number;
   now?: () => number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
@@ -1271,10 +1277,12 @@ function normalizeExploreEntry(
     "semiRappresentativi" in r ||
     "semiMembri" in r;
   const descrizione = asNonEmptyString(r.descrizione);
+  const categoria = asNonEmptyString(r.categoria);
   return {
     id,
     nome: asNonEmptyString(r.nome) ?? asNonEmptyString(r.name) ?? id,
     ...(descrizione ? { descrizione } : {}),
+    ...(categoria ? { categoria } : {}),
     tipo: normalizeExploreTipo(r.tipo, media),
     media,
     stremioType: normalizeExploreStremioType(r.stremioType, media),
@@ -1295,6 +1303,59 @@ function normalizeExploreEntry(
         }
       : {}),
   };
+}
+
+/**
+ * Normalizza la mappa `id -> category` restituita da `GET /api/configurazione/preset`,
+ * coprendo varianti con/senza prefissi `yaca_preset_` e `preset_`.
+ */
+export function buildPresetCategoryMap(payload: unknown): Map<string, string> {
+  const map = new Map<string, string>();
+  const rec = asRecord(payload);
+  const list = Array.isArray(rec.presets)
+    ? rec.presets
+    : Array.isArray(payload)
+      ? payload
+      : [];
+  for (const item of list) {
+    const p = asRecord(item);
+    const rawId = asNonEmptyString(p.id);
+    const category = asNonEmptyString(p.category);
+    if (!rawId || !category) continue;
+
+    map.set(rawId, category);
+    const withoutYaca = rawId.replace(/^yaca_preset_/, "");
+    map.set(withoutYaca, category);
+    map.set(`yaca_preset_${withoutYaca}`, category);
+
+    const withoutPreset = withoutYaca.replace(/^preset_/, "");
+    if (withoutPreset && withoutPreset !== withoutYaca) {
+      map.set(withoutPreset, category);
+      map.set(`preset_${withoutPreset}`, category);
+      map.set(`yaca_preset_${withoutPreset}`, category);
+      map.set(`yaca_preset_preset_${withoutPreset}`, category);
+    } else if (withoutYaca && !withoutYaca.startsWith("preset_")) {
+      map.set(`preset_${withoutYaca}`, category);
+      map.set(`yaca_preset_preset_${withoutYaca}`, category);
+    }
+  }
+  return map;
+}
+
+/** Risolve la categoria di una entry Esplora normalizzando prefissi `yaca_preset_` / `preset_`. */
+export function lookupPresetCategory(
+  map: Map<string, string>,
+  entryId: string,
+): string | undefined {
+  const cleanId = entryId.trim();
+  if (!cleanId) return undefined;
+  const direct = map.get(cleanId);
+  if (direct) return direct;
+  const withoutYaca = cleanId.replace(/^yaca_preset_/, "");
+  const byNoYaca = map.get(withoutYaca);
+  if (byNoYaca) return byNoYaca;
+  const withoutPreset = withoutYaca.replace(/^preset_/, "");
+  return map.get(withoutPreset);
 }
 
 function normalizeCataloghiList(
@@ -1536,7 +1597,89 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     options.previewCacheTtlMs ?? DEFAULT_YACA_PREVIEW_CACHE_TTL_MS;
   const previewCacheMaxEntries =
     options.previewCacheMaxEntries ?? DEFAULT_YACA_PREVIEW_CACHE_MAX_ENTRIES;
+  const presetCacheTtlMs =
+    options.presetCacheTtlMs ?? DEFAULT_YACA_PRESET_CACHE_TTL_MS;
   const nowFn = options.now ?? (() => Date.now());
+  const presetCache = new Map<
+    string,
+    { map: Map<string, string>; expiresAt: number }
+  >();
+  const presetInFlight = new Map<string, Promise<Map<string, string>>>();
+  const presetGenerations = new Map<string, number>();
+
+  const currentPresetGen = (instanceId: string): number =>
+    presetGenerations.get(instanceId) ?? 0;
+
+  const invalidatePresetCache = (instanceId?: string): void => {
+    if (instanceId) {
+      presetGenerations.set(instanceId, currentPresetGen(instanceId) + 1);
+      presetCache.delete(instanceId);
+      presetInFlight.delete(instanceId);
+      return;
+    }
+    for (const id of new Set([
+      ...presetGenerations.keys(),
+      ...presetCache.keys(),
+      ...presetInFlight.keys(),
+    ])) {
+      presetGenerations.set(id, currentPresetGen(id) + 1);
+    }
+    presetCache.clear();
+    presetInFlight.clear();
+  };
+
+  const getPresetCategoryMapForInstance = async (
+    instanceId: string,
+  ): Promise<Map<string, string>> => {
+    if (presetCacheTtlMs > 0) {
+      const cached = presetCache.get(instanceId);
+      if (cached && cached.expiresAt > nowFn()) {
+        // Aggiorna posizione LRU
+        presetCache.delete(instanceId);
+        presetCache.set(instanceId, cached);
+        return cached.map;
+      }
+      if (cached) presetCache.delete(instanceId);
+    }
+
+    const existing = presetInFlight.get(instanceId);
+    if (existing) return existing;
+
+    const startGen = currentPresetGen(instanceId);
+    let promise!: Promise<Map<string, string>>;
+    promise = (async () => {
+      try {
+        const payload = await requestForInstance(
+          instanceId,
+          "/api/configurazione/preset",
+          { method: "GET" },
+        );
+        const map = buildPresetCategoryMap(payload);
+        if (presetCacheTtlMs > 0 && currentPresetGen(instanceId) === startGen) {
+          if (presetCache.has(instanceId)) presetCache.delete(instanceId);
+          while (presetCache.size >= DEFAULT_YACA_PRESET_CACHE_MAX_ENTRIES) {
+            const oldestKey = presetCache.keys().next().value;
+            if (oldestKey === undefined) break;
+            presetCache.delete(oldestKey);
+          }
+          presetCache.set(instanceId, {
+            map,
+            expiresAt: nowFn() + presetCacheTtlMs,
+          });
+        }
+        return map;
+      } catch {
+        // Fallback silenzioso: se `/api/configurazione/preset` non è disponibile, Esplora resta 200.
+        return new Map<string, string>();
+      } finally {
+        if (presetInFlight.get(instanceId) === promise) {
+          presetInFlight.delete(instanceId);
+        }
+      }
+    })();
+    presetInFlight.set(instanceId, promise);
+    return promise;
+  };
   const readCache = createReadCache({
     ttlMs: options.readCacheTtlMs ?? DEFAULT_YACA_READ_CACHE_TTL_MS,
     maxEntries: options.readCacheMaxEntries,
@@ -2252,22 +2395,38 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /**
-   * Rinomina un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`, ticket 12).
-   * Invia solo `nome`: il tipo ha una porta dedicata dietro card di conferma.
+   * Aggiorna nome e/o icona (`emoji`) di un profilo-persona su YACA (`PATCH /api/profilo/profili/:id`).
+   * Invia solo i campi presenti (`nome` e/o `emoji`): il tipo ha una porta dedicata dietro card di conferma.
    */
   const renameProfileForInstance = async (
     instanceId: string,
     profileId: string,
-    params: { nome: string },
+    params: { nome?: string; emoji?: string },
   ): Promise<YacaProfileMutationResult> => {
     const cleanId = profileId.trim();
-    const nome = params.nome.trim();
+    const body: Record<string, string> = {};
+    if (params.nome !== undefined) {
+      const nome = params.nome.trim();
+      if (nome) body.nome = nome;
+    }
+    if (params.emoji !== undefined) {
+      const emoji = params.emoji.trim().slice(0, YACA_PROFILE_EMOJI_MAX);
+      if (emoji) body.emoji = emoji;
+    }
+    if (Object.keys(body).length === 0) {
+      throw new YacaApiError({
+        code: "richiesta_non_valida",
+        message: "Indica almeno un campo fra `nome` ed `emoji`.",
+        status: 400,
+        kind: "http",
+      });
+    }
     const payload = await requestForInstance(
       instanceId,
       `/api/profilo/profili/${encodeURIComponent(cleanId)}`,
       {
         method: "PATCH",
-        body: JSON.stringify({ nome }),
+        body: JSON.stringify(body),
       },
     );
     const { profiles, activeProfileId, record } = normalizeProfileList(payload);
@@ -2616,6 +2775,17 @@ export function createYacaClient(options: YacaClientOptions = {}) {
           const resolved = stateById.get(entry.id);
           if (!resolved) return entry;
           return { ...entry, attivo: resolved.attivo, ordine: resolved.ordine };
+        });
+      }
+    }
+
+    if (gruppi.tutti && gruppi.tutti.length > 0) {
+      const presetCategories = await getPresetCategoryMapForInstance(instanceId);
+      if (presetCategories.size > 0) {
+        gruppi.tutti = gruppi.tutti.map((entry) => {
+          if (entry.categoria) return entry;
+          const categoria = lookupPresetCategory(presetCategories, entry.id);
+          return categoria ? { ...entry, categoria } : entry;
         });
       }
     }
@@ -3503,9 +3673,11 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       if (instanceId) {
         readCache.invalidateInstance(instanceId);
         invalidatePreviewCache(instanceId);
+        invalidatePresetCache(instanceId);
       } else {
         readCache.invalidateAll();
         invalidatePreviewCache();
+        invalidatePresetCache();
       }
     },
   };

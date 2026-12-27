@@ -1689,7 +1689,8 @@ describe("plugin film — tool cataloghi e libreria (ticket 13)", () => {
     });
 
     await h.run("cataloghi", { profileId: "p_ani" });
-    expect(h.calls[1]?.path).toBe("/api/profilo/cataloghi?profileId=p_ani");
+    const cataloghiCalls = h.calls.filter((c) => c.path.startsWith("/api/profilo/cataloghi"));
+    expect(cataloghiCalls[1]?.path).toBe("/api/profilo/cataloghi?profileId=p_ani");
   });
 
   test("cataloghi tronca esplicitamente gruppi con oltre 50 elementi", async () => {

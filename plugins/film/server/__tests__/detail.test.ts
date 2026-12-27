@@ -17,10 +17,13 @@ import { filmCapabilities } from "../../capabilities";
 import {
   YACA_SYSTEM_PROMPT,
   buildStremioMetaUrl,
+  buildStremioMetaUrlById,
   createFilmBackendApp,
   createFilmDetailService,
   createYacaClient,
+  extractTmdbIdFromString,
   normalizeStremioMeta,
+  parseCardId,
 } from "../index";
 import { createToolsViaYaca as createTools } from "./yacaToolHarness";
 
@@ -397,6 +400,133 @@ describe("plugin film — rotta GET /api/film/scheda (ticket 05)", () => {
     expect((await hDown.call("/api/film/scheda?instance=inst-film-1&tmdbId=603")).status).toBe(
       503,
     );
+  });
+
+  test("accetta id card (`tmdb:`, `tmdb:movie:`, `movie:`, `tv:`, `series:`, `tt...`), cache condivisa, 400 e 404", async () => {
+    const requestedUrls: string[] = [];
+    const h = createHarness({
+      cacheTtlMs: 60_000,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        requestedUrls.push(url);
+        if (url.endsWith("/api/profilo")) {
+          return jsonResponse({
+            userId: "usr_1",
+            configVersion: "v1",
+            hostUrl: "https://media.yaca.example",
+          });
+        }
+        if (url.endsWith("/meta/movie/tmdb:movie:603.json")) {
+          return jsonResponse({
+            meta: { id: "tmdb:movie:603", type: "movie", name: "Matrix", releaseInfo: "1999" },
+          });
+        }
+        if (url.endsWith("/meta/series/tmdb:series:79788.json")) {
+          return jsonResponse({
+            meta: { id: "tmdb:series:79788", type: "series", name: "Serie 79788", releaseInfo: "2020" },
+          });
+        }
+        if (url.endsWith("/meta/movie/tt0133093.json")) {
+          return jsonResponse({
+            meta: { id: "tt0133093", type: "movie", name: "The Matrix", releaseInfo: "1999" },
+          });
+        }
+        if (url.endsWith("/meta/movie/tt0111161.json")) {
+          return jsonResponse({
+            meta: {
+              id: "tt0111161",
+              tmdbId: 278,
+              type: "movie",
+              name: "Le ali della libertà",
+              releaseInfo: "1994",
+            },
+          });
+        }
+        if (url.endsWith("/meta/movie/tt9999999.json")) {
+          return jsonResponse({ meta: null });
+        }
+        return jsonResponse({}, 404);
+      }) as unknown as typeof fetch,
+    });
+
+    // Helper unit tests
+    expect(buildStremioMetaUrlById("https://host.test/", "alice", "movie", "tt0133093")).toBe(
+      "https://host.test/alice/meta/movie/tt0133093.json",
+    );
+    expect(extractTmdbIdFromString("tmdb:movie:603")).toBe(603);
+    expect(extractTmdbIdFromString("tv:79788")).toBe(79788);
+    expect(extractTmdbIdFromString("tt0133093")).toBeNull();
+    expect(parseCardId("tmdb:603")).toEqual({ kind: "tmdb", tmdbId: 603 });
+    expect(parseCardId("tmdb:movie:603")).toEqual({ kind: "tmdb", tmdbId: 603, idMedium: "movie" });
+    expect(parseCardId("tmdb:tv:79788")).toEqual({ kind: "tmdb", tmdbId: 79788, idMedium: "series" });
+    expect(parseCardId("series:79788")).toEqual({ kind: "tmdb", tmdbId: 79788, idMedium: "series" });
+    expect(parseCardId("TT0133093")).toEqual({ kind: "imdb", id: "tt0133093" });
+    expect(parseCardId("bad-id")).toBeNull();
+    expect(
+      normalizeStremioMeta({ id: "tt0133093", name: "The Matrix" }, null, "movie", "https://yaca.test"),
+    ).toMatchObject({ tmdbId: null, titolo: "The Matrix", medium: "movie" });
+
+    // tmdb:603&medium=movie
+    const r1 = await h.call("/api/film/scheda?instance=inst-film-1&id=tmdb:603&medium=movie");
+    expect(r1.status).toBe(200);
+    expect(await r1.json()).toMatchObject({ tmdbId: 603, medium: "movie", titolo: "Matrix" });
+
+    // tmdb:movie:603 senza medium esplicito → cache hit condivisa
+    const r2 = await h.call("/api/film/scheda?instance=inst-film-1&id=tmdb:movie:603");
+    expect(r2.status).toBe(200);
+    expect(await r2.json()).toMatchObject({ tmdbId: 603, medium: "movie", titolo: "Matrix" });
+
+    // movie:603 senza medium esplicito → cache hit condivisa
+    const r3 = await h.call("/api/film/scheda?instance=inst-film-1&id=movie:603");
+    expect(r3.status).toBe(200);
+    expect(await r3.json()).toMatchObject({ tmdbId: 603, medium: "movie", titolo: "Matrix" });
+    expect(requestedUrls.filter((u) => u.endsWith("/tmdb:movie:603.json"))).toHaveLength(1);
+
+    // tv:79788&medium=series e tmdb:tv:79788 (cache hit)
+    const r4 = await h.call("/api/film/scheda?instance=inst-film-1&id=tv:79788&medium=series");
+    expect(r4.status).toBe(200);
+    expect(await r4.json()).toMatchObject({ tmdbId: 79788, medium: "series", titolo: "Serie 79788" });
+    const r5 = await h.call("/api/film/scheda?instance=inst-film-1&id=tmdb:tv:79788");
+    expect(r5.status).toBe(200);
+    expect(await r5.json()).toMatchObject({ tmdbId: 79788, medium: "series", titolo: "Serie 79788" });
+    expect(requestedUrls.filter((u) => u.endsWith("/tmdb:series:79788.json"))).toHaveLength(1);
+
+    // tt0133093&medium=movie → tmdbId: null, poi cache hit
+    const rImdb = await h.call("/api/film/scheda?instance=inst-film-1&id=tt0133093&medium=movie");
+    expect(rImdb.status).toBe(200);
+    expect(await rImdb.json()).toMatchObject({
+      tmdbId: null,
+      medium: "movie",
+      titolo: "The Matrix",
+      anno: "1999",
+    });
+    const rImdbCached = await h.call(
+      "/api/film/scheda?instance=inst-film-1&id=tt0133093&medium=movie",
+    );
+    expect(rImdbCached.status).toBe(200);
+    expect(requestedUrls.filter((u) => u.endsWith("/meta/movie/tt0133093.json"))).toHaveLength(1);
+
+    // IMDb con tmdbId presente nel meta → valorizzato
+    const rImdbWithTmdb = await h.call(
+      "/api/film/scheda?instance=inst-film-1&id=tt0111161&medium=movie",
+    );
+    expect(rImdbWithTmdb.status).toBe(200);
+    expect(await rImdbWithTmdb.json()).toMatchObject({
+      tmdbId: 278,
+      medium: "movie",
+      titolo: "Le ali della libertà",
+    });
+
+    // Errori 400 e 404
+    expect((await h.call("/api/film/scheda?instance=inst-film-1&id=")).status).toBe(400);
+    expect((await h.call("/api/film/scheda?instance=inst-film-1&id=%20%20")).status).toBe(400);
+    expect((await h.call("/api/film/scheda?instance=inst-film-1&id=foo:bar")).status).toBe(400);
+    expect(
+      (await h.call("/api/film/scheda?instance=inst-film-1&id=tmdb:603&medium=anime")).status,
+    ).toBe(400);
+    expect(
+      (await h.call("/api/film/scheda?instance=inst-film-1&id=tt9999999&medium=movie")).status,
+    ).toBe(404);
   });
 });
 

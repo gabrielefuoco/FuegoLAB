@@ -55,7 +55,8 @@ const CreateProfileBodySchema = Type.Object(
 
 const RenameProfileBodySchema = Type.Object(
   {
-    nome: Type.String({ minLength: 1, maxLength: 200 }),
+    nome: Type.Optional(Type.String({ minLength: 1, maxLength: 200 })),
+    emoji: Type.Optional(Type.String({ maxLength: 32 })),
   },
   // Niente `tipo`: il cambio del tipo resta esclusiva del frontend YACA.
   { additionalProperties: false },
@@ -489,45 +490,67 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
   });
 
-  // PATCH /api/film/profili/:id?instance= — rinomina un profilo (solo nome, niente tipo)
+  // PATCH /api/film/profili/:id?instance= — aggiorna nome e/o icona profilo (niente tipo)
   api.patch("/film/profili/:id", async (c) => {
     const user = c.get("user");
     const instanceId = requestInstanceId(c, user, "film", resolveInstance);
     const profileId = c.req.param("id")?.trim();
     if (!profileId) {
-      return jsonError(c, "VALIDATION", "Indica il profilo da rinominare.", 400);
+      return jsonError(c, "VALIDATION", "Indica il profilo da aggiornare.", 400);
     }
     const body = await readBody(c);
     if (body === undefined || !Value.Check(RenameProfileBodySchema, body)) {
       return jsonError(
         c,
         "VALIDATION",
-        "Corpo non valido: invia solo `nome`. Il tipo si cambia solo su YACA.",
+        "Corpo non valido: invia almeno uno fra `nome` ed `emoji`. Il tipo si cambia solo su YACA.",
         400,
       );
     }
-    const nome = body.nome.trim();
-    if (!nome) {
-      return jsonError(c, "VALIDATION", "Il nome del profilo è obbligatorio.", 400);
-    }
-    if (nome.length > YACA_PROFILE_NAME_MAX) {
+    const hasNome = body.nome !== undefined;
+    const hasEmoji = body.emoji !== undefined;
+    if (!hasNome && !hasEmoji) {
       return jsonError(
         c,
         "VALIDATION",
-        `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+        "Corpo non valido: invia almeno uno fra `nome` ed `emoji`.",
         400,
       );
     }
+    let nome: string | undefined;
+    if (hasNome) {
+      nome = body.nome!.trim();
+      if (!nome) {
+        return jsonError(c, "VALIDATION", "Il nome del profilo è obbligatorio.", 400);
+      }
+      if (nome.length > YACA_PROFILE_NAME_MAX) {
+        return jsonError(
+          c,
+          "VALIDATION",
+          `Il nome del profilo non può superare ${YACA_PROFILE_NAME_MAX} caratteri.`,
+          400,
+        );
+      }
+    }
+    let emoji: string | undefined;
+    if (hasEmoji) {
+      const rawEmoji = body.emoji!.trim();
+      if (!rawEmoji) {
+        return jsonError(c, "VALIDATION", "L'icona del profilo non può essere vuota.", 400);
+      }
+      emoji = rawEmoji.slice(0, YACA_PROFILE_EMOJI_MAX);
+    }
     try {
       const updated = await yaca.renameProfileForInstance(instanceId, profileId, {
-        nome,
+        ...(nome !== undefined ? { nome } : {}),
+        ...(emoji !== undefined ? { emoji } : {}),
       });
       return c.json(updated);
     } catch (err) {
       return respondYacaError(
         c,
         err,
-        "Impossibile rinominare il profilo su YACA.",
+        "Impossibile aggiornare il profilo su YACA.",
       );
     }
   });
@@ -1138,15 +1161,24 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
   // --- Sorgenti widget OpenUI (ticket 05) ---
 
   // GET /api/film/scheda?tmdbId=<id>&medium=movie|series&instance=
+  // oppure GET /api/film/scheda?id=<cardId>&medium=movie|series&instance=
   api.get("/film/scheda", async (c) => {
     const user = c.get("user");
     const instanceId = requestInstanceId(c, user, "film", resolveInstance);
+    const idParam = c.req.query("id");
     try {
-      const scheda = await detail.getDetailForInstance(
-        instanceId,
-        c.req.query("tmdbId"),
-        c.req.query("medium"),
-      );
+      const scheda =
+        idParam !== undefined
+          ? await detail.getDetailByCardIdForInstance(
+              instanceId,
+              idParam,
+              c.req.query("medium"),
+            )
+          : await detail.getDetailForInstance(
+              instanceId,
+              c.req.query("tmdbId"),
+              c.req.query("medium"),
+            );
       return c.json(scheda);
     } catch (err) {
       return respondYacaError(

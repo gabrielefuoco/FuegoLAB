@@ -1214,6 +1214,13 @@ describe("plugin film — Esplora e anteprima (ticket 11)", () => {
           method: init?.method ?? "GET",
           auth: headers.get("authorization"),
         });
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          return jsonResponse({
+            presets: [
+              { id: "preset_animazione", category: "👨‍👩‍👧‍👦 Bambini & Famiglia" },
+            ],
+          });
+        }
         return jsonResponse({
           profiloId: "p_kids",
           tipo: "bambini",
@@ -1278,6 +1285,11 @@ describe("plugin film — Esplora e anteprima (ticket 11)", () => {
         method: "GET",
         auth: "Bearer tok-esplora",
       },
+      {
+        url: "https://yaca.test/api/configurazione/preset",
+        method: "GET",
+        auth: "Bearer tok-esplora",
+      },
     ]);
     expect(body.profiloId).toBe("p_kids");
     expect(body.tipo).toBe("bambini");
@@ -1298,8 +1310,256 @@ describe("plugin film — Esplora e anteprima (ticket 11)", () => {
       semiRappresentativi: ["tmdb:862"],
       semiMembri: ["tmdb:862", "tmdb:12"],
     });
+    expect(body.gruppi.suggerimenti[0].categoria).toBeUndefined();
+    expect(body.gruppi.creazioni[0].categoria).toBeUndefined();
+    expect(body.gruppi.tutti[0].categoria).toBe("👨‍👩‍👧‍👦 Bambini & Famiglia");
     // Non filtra lato client: la creazione `tipo: "film"` resta com'è
     expect(body.gruppi.creazioni[0].tipo).toBe("film");
+  });
+
+  test("GET /api/film/esplora arricchisce `tutti` con categorie preset (prefissi, cache per istanza, fallback 404/500)", async () => {
+    let presetCalls = 0;
+    let presetMode: "ok" | "404" | "500" = "ok";
+    const h = createHarness({
+      getSecret: () => "tok-esplora-cat",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          presetCalls += 1;
+          if (presetMode === "404") return jsonResponse({ error: "not found" }, 404);
+          if (presetMode === "500") return jsonResponse({ error: "boom" }, 500);
+          return jsonResponse({
+            presets: [
+              { id: "preset_pop_movies", category: " 🔥 Top & Trend " },
+              { id: "yaca_preset_noir", category: "🕵️ Crimine, Mistero & Thriller" },
+              { id: "preset_empty_cat", category: "   " },
+            ],
+          });
+        }
+        return jsonResponse({
+          profiloId: "p_1",
+          tipo: "generale",
+          configVersion: "cfg-cat",
+          gruppi: {
+            watchlist: [
+              {
+                id: "wl_movie",
+                nome: "Watchlist",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "watchlist",
+                attivo: true,
+                ordine: 0,
+              },
+            ],
+            tutti: [
+              {
+                id: "preset_pop_movies",
+                nome: "Popolari Film",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+              {
+                id: "yaca_preset_preset_pop_movies",
+                nome: "Popolari Film (prefissato)",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+              {
+                id: "noir",
+                nome: "Noir",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+              {
+                id: "preset_empty_cat",
+                nome: "Senza categoria",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+
+    const r1 = await (await h.call("GET", "/api/film/esplora?instance=inst-film-1")).json();
+    expect(presetCalls).toBe(1);
+    expect(r1.gruppi.watchlist[0].categoria).toBeUndefined();
+    expect(r1.gruppi.tutti.map((e: { categoria?: string }) => e.categoria)).toEqual([
+      "🔥 Top & Trend",
+      "🔥 Top & Trend",
+      "🕵️ Crimine, Mistero & Thriller",
+      undefined,
+    ]);
+
+    // Seconda chiamata sulla stessa istanza: hit sulla cache preset (TTL 60s)
+    const r2 = await (await h.call("GET", "/api/film/esplora?instance=inst-film-1")).json();
+    expect(presetCalls).toBe(1);
+    expect(r2.gruppi.tutti[0].categoria).toBe("🔥 Top & Trend");
+
+    // Istanza diversa + invalidazione cache: verificati direttamente sul client YACA
+    let clientPresetCalls = 0;
+    const client = createYacaClient({
+      baseUrl: "https://yaca.test",
+      getSecret: () => "tok-esplora-cat",
+      readCacheTtlMs: 0,
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          clientPresetCalls += 1;
+          return jsonResponse({
+            presets: [{ id: "preset_pop_movies", category: "🔥 Top & Trend" }],
+          });
+        }
+        return jsonResponse({
+          profiloId: "p_1",
+          tipo: "generale",
+          gruppi: {
+            tutti: [
+              {
+                id: "preset_pop_movies",
+                nome: "Popolari Film",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+    const c1 = await client.getExploreForInstance("inst-a");
+    expect(c1.gruppi.tutti?.[0]?.categoria).toBe("🔥 Top & Trend");
+    expect(clientPresetCalls).toBe(1);
+    await client.getExploreForInstance("inst-a");
+    expect(clientPresetCalls).toBe(1);
+    const c2 = await client.getExploreForInstance("inst-b");
+    expect(c2.gruppi.tutti?.[0]?.categoria).toBe("🔥 Top & Trend");
+    expect(clientPresetCalls).toBe(2);
+    client.invalidateReadCache("inst-a");
+    await client.getExploreForInstance("inst-a");
+    expect(clientPresetCalls).toBe(3);
+    await client.getExploreForInstance("inst-b");
+    expect(clientPresetCalls).toBe(3);
+
+    // Fallback silenzioso su 404/500 dopo invalidazione cache
+    const hFallback404 = createHarness({
+      getSecret: () => "tok-esplora-cat",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          return jsonResponse({}, 404);
+        }
+        return jsonResponse({
+          profiloId: "p_1",
+          tipo: "generale",
+          gruppi: {
+            tutti: [
+              {
+                id: "preset_pop_movies",
+                nome: "Popolari Film",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+    const res404 = await hFallback404.call("GET", "/api/film/esplora?instance=inst-film-1");
+    expect(res404.status).toBe(200);
+    expect((await res404.json()).gruppi.tutti[0].categoria).toBeUndefined();
+
+    presetMode = "500";
+    const hFallback500 = createHarness({
+      getSecret: () => "tok-esplora-cat",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          return jsonResponse({ error: "fail" }, 500);
+        }
+        return jsonResponse({
+          profiloId: "p_1",
+          tipo: "generale",
+          gruppi: {
+            tutti: [
+              {
+                id: "preset_pop_movies",
+                nome: "Popolari Film",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "preset",
+                attivo: false,
+                ordine: null,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+    const res500 = await hFallback500.call("GET", "/api/film/esplora?instance=inst-film-1");
+    expect(res500.status).toBe(200);
+    expect((await res500.json()).gruppi.tutti[0].categoria).toBeUndefined();
+    expect(presetMode).toBe("500");
+
+    // Nessuna chiamata preset se manca il gruppo `tutti`
+    let noTuttiPresetCalls = 0;
+    const hNoTutti = createHarness({
+      getSecret: () => "tok-esplora-cat",
+      fetchImpl: (async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url === "https://yaca.test/api/configurazione/preset") {
+          noTuttiPresetCalls += 1;
+          return jsonResponse({ presets: [] });
+        }
+        return jsonResponse({
+          profiloId: "p_1",
+          tipo: "generale",
+          gruppi: {
+            watchlist: [
+              {
+                id: "wl_movie",
+                nome: "Watchlist",
+                tipo: "film",
+                media: "movie",
+                stremioType: "movie",
+                fonte: "watchlist",
+                attivo: true,
+                ordine: 0,
+              },
+            ],
+          },
+        });
+      }) as unknown as typeof fetch,
+    });
+    expect((await hNoTutti.call("GET", "/api/film/esplora?instance=inst-film-1")).status).toBe(200);
+    expect(noTuttiPresetCalls).toBe(0);
   });
 
   test("POST /api/film/esplora/attiva e /ordine inoltrano i campi veri di YACA nel body e validano i payload", async () => {
@@ -1618,6 +1878,16 @@ describe("plugin film — profili-persona (ticket 12)", () => {
     const renamed = await renameRes.json();
     expect(renamed.profilo.name).toBe("Weekend");
 
+    const emojiOnlyRes = await h.call("PATCH", "/api/film/profili/p_fam?instance=inst-film-1", {
+      body: { emoji: "  rocket " },
+    });
+    expect(emojiOnlyRes.status).toBe(200);
+
+    const bothRes = await h.call("PATCH", "/api/film/profili/p_fam?instance=inst-film-1", {
+      body: { nome: "  Cinema  ", emoji: " film " },
+    });
+    expect(bothRes.status).toBe(200);
+
     const deleteRes = await h.call("DELETE", "/api/film/profili/p_fam?instance=inst-film-1");
     expect(deleteRes.status).toBe(200);
     const deleted = await deleteRes.json();
@@ -1638,6 +1908,18 @@ describe("plugin film — profili-persona (ticket 12)", () => {
         body: { nome: "Weekend" },
       },
       {
+        method: "PATCH",
+        path: "/api/profilo/profili/p_fam",
+        auth: "Bearer tok-profili-12",
+        body: { emoji: "rocket" },
+      },
+      {
+        method: "PATCH",
+        path: "/api/profilo/profili/p_fam",
+        auth: "Bearer tok-profili-12",
+        body: { nome: "Cinema", emoji: "film" },
+      },
+      {
         method: "DELETE",
         path: "/api/profilo/profili/p_fam",
         auth: "Bearer tok-profili-12",
@@ -1646,7 +1928,7 @@ describe("plugin film — profili-persona (ticket 12)", () => {
     ]);
   });
 
-  test("rifiuta cambio tipo e nomi vuoti o oltre 40 caratteri prima di chiamare YACA", async () => {
+  test("rifiuta cambio tipo, payload vuoti, emoji vuote/troppo lunghe e nomi vuoti o oltre 40 caratteri prima di chiamare YACA", async () => {
     let remoteCalls = 0;
     const h = createHarness({
       getSecret: () => "tok-profili-12",
@@ -1670,6 +1952,36 @@ describe("plugin film — profili-persona (ticket 12)", () => {
       body: { nome: "   " },
     });
     expect(emptyName.status).toBe(400);
+
+    const patchEmptyObj = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: {},
+    });
+    expect(patchEmptyObj.status).toBe(400);
+
+    const patchEmptyName = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { nome: "" },
+    });
+    expect(patchEmptyName.status).toBe(400);
+
+    const patchBlankName = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { nome: "   " },
+    });
+    expect(patchBlankName.status).toBe(400);
+
+    const patchEmptyEmoji = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { emoji: "" },
+    });
+    expect(patchEmptyEmoji.status).toBe(400);
+
+    const patchBlankEmoji = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { emoji: "   " },
+    });
+    expect(patchBlankEmoji.status).toBe(400);
+
+    const patchTooLongEmoji = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
+      body: { emoji: "a".repeat(33) },
+    });
+    expect(patchTooLongEmoji.status).toBe(400);
 
     const longName = await h.call("PATCH", "/api/film/profili/p_1?instance=inst-film-1", {
       body: { nome: "a".repeat(41) },
