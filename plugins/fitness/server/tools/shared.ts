@@ -11,11 +11,17 @@ import {
   type FitnessService,
 } from "../fitnessService";
 import type { FitnessDatabase, GymService } from "../gymService";
+import {
+  createVbtService,
+  vbtService as defaultVbtService,
+  type VbtService,
+} from "../vbtService";
 
 export interface FitnessToolsDeps {
   gymService?: GymService;
   dietService?: DietService;
   fitnessService?: FitnessService;
+  vbtService?: VbtService;
   database?: HitlDatabase;
 }
 
@@ -27,6 +33,16 @@ export function resolveFitnessService(deps: FitnessToolsDeps): FitnessService {
     });
   }
   return defaultFitnessService;
+}
+
+export function resolveVbtService(deps: FitnessToolsDeps): VbtService {
+  if (deps.vbtService) return deps.vbtService;
+  if (deps.database) {
+    return createVbtService({
+      db: deps.database as unknown as FitnessDatabase,
+    });
+  }
+  return defaultVbtService;
 }
 
 /**
@@ -53,6 +69,9 @@ export const GYM_TOOL_LABELS: Record<string, string> = {
   gym_list_workouts: "Leggo i workout...",
   gym_get_history: "Consulto lo storico allenamenti...",
   gym_get_metrics: "Calcolo progressione, stalli e ACWR...",
+  gym_vbt_list_captures: "Leggo le misure VBT...",
+  gym_vbt_get_analysis: "Leggo il referto VBT...",
+  gym_vbt_reanalyze: "Rilancio l'analisi VBT...",
   gym_propose_template: "Preparo scheda workout...",
   gym_propose_exercise_tuning: "Preparo aggiustamento carico...",
   gym_propose_delete: "Preparo eliminazione...",

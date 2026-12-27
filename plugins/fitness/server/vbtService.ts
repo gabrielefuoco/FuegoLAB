@@ -31,6 +31,7 @@ import {
   vbtAnalyses,
   vbtCaptures,
   workoutExercises,
+  workoutSets,
   workouts,
 } from "./schema";
 
@@ -81,6 +82,58 @@ export interface VbtConfig {
   bridgeFinalizeWaitMs: number;
   bridgePollIntervalMs: number;
   minReadyRows: number;
+}
+
+export interface VbtCaptureLinkedSet {
+  setId: string;
+  setNumber: number;
+  setType: "warmup" | "working" | "backoff" | "amrap";
+  weightKg: number;
+  reps: number;
+  rpe: number | null;
+}
+
+export interface VbtCaptureReportSummary {
+  captureId: string;
+  createdAt: string;
+  workoutId: string;
+  workoutExerciseId: string;
+  exerciseId: string;
+  exerciseName: string | null;
+  vbtProfile: VbtProfile;
+  phase: VbtCapturePhase;
+  hasCsv: boolean;
+  systemReps: number | null;
+  rpeBase: number | null;
+  rpePersonal: number | null;
+  romAvgCm: number | null;
+  romReliable: boolean | null;
+  mcvAvgMs: number | null;
+  vlPct: number | null;
+  linkedSet: VbtCaptureLinkedSet | null;
+}
+
+export interface VbtCaptureReportDetail {
+  capture: {
+    captureId: string;
+    createdAt: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    workoutId: string;
+    workoutExerciseId: string;
+    exerciseId: string;
+    exerciseName: string | null;
+    variantId: string | null;
+    vbtProfile: VbtProfile;
+    heightCm: number | null;
+    loadKg: number | null;
+    phase: VbtCapturePhase;
+    hasCsv: boolean;
+    error: string | null;
+  };
+  captureAnalysis: VbtAnalysisDto | null;
+  reanalyzeCount: number;
+  linkedSet: VbtCaptureLinkedSet | null;
 }
 
 export interface VbtTimerHandle {
@@ -2649,6 +2702,222 @@ export function createVbtService(deps: VbtServiceDeps = {}) {
     };
   }
 
+  function listCaptureReports(
+    instanceId: string,
+    opts: { exerciseId?: string; workoutId?: string; limit?: number } = {},
+  ): VbtCaptureReportSummary[] {
+    ensureReconciled();
+    const conditions = [eq(vbtCaptures.instanceId, instanceId)];
+    if (opts.exerciseId) {
+      conditions.push(eq(vbtCaptures.exerciseId, opts.exerciseId));
+    }
+    if (opts.workoutId) {
+      conditions.push(eq(vbtCaptures.workoutId, opts.workoutId));
+    }
+    const limit = Math.max(1, Math.min(20, opts.limit ?? 10));
+    const rows = db
+      .select()
+      .from(vbtCaptures)
+      .where(and(...conditions))
+      .orderBy(desc(vbtCaptures.createdAt), desc(sql`rowid`))
+      .limit(limit)
+      .all();
+
+    if (rows.length === 0) return [];
+
+    const exIds = Array.from(new Set(rows.map((r) => r.exerciseId)));
+    const exRows = db
+      .select({ id: exercises.id, name: exercises.name })
+      .from(exercises)
+      .where(
+        and(eq(exercises.instanceId, instanceId), inArray(exercises.id, exIds)),
+      )
+      .all();
+    const exNameById = new Map(exRows.map((e) => [e.id, e.name]));
+
+    const captureIds = rows.map((r) => r.id);
+    const analysisRows = db
+      .select()
+      .from(vbtAnalyses)
+      .where(
+        and(
+          eq(vbtAnalyses.instanceId, instanceId),
+          eq(vbtAnalyses.source, "capture"),
+          inArray(vbtAnalyses.captureId, captureIds),
+        ),
+      )
+      .orderBy(desc(vbtAnalyses.createdAt), desc(sql`rowid`))
+      .all();
+    const captureAnalysisByCapture = new Map<string, VbtAnalysisDto>();
+    for (const a of analysisRows) {
+      if (!captureAnalysisByCapture.has(a.captureId)) {
+        captureAnalysisByCapture.set(a.captureId, toAnalysisDto(a));
+      }
+    }
+
+    const setRows = db
+      .select({
+        vbtCaptureId: workoutSets.vbtCaptureId,
+        setId: workoutSets.id,
+        setNumber: workoutSets.setNumber,
+        setType: workoutSets.setType,
+        weightKg: workoutSets.weightKg,
+        reps: workoutSets.reps,
+        rpe: workoutSets.rpe,
+      })
+      .from(workoutSets)
+      .innerJoin(
+        workoutExercises,
+        eq(workoutSets.workoutExerciseId, workoutExercises.id),
+      )
+      .where(
+        and(
+          eq(workoutExercises.instanceId, instanceId),
+          inArray(workoutSets.vbtCaptureId, captureIds),
+        ),
+      )
+      .all();
+    const setByCapture = new Map<string, VbtCaptureLinkedSet>();
+    for (const s of setRows) {
+      if (!s.vbtCaptureId) continue;
+      setByCapture.set(s.vbtCaptureId, {
+        setId: s.setId,
+        setNumber: s.setNumber,
+        setType: s.setType,
+        weightKg: s.weightKg,
+        reps: s.reps,
+        rpe: s.rpe ?? null,
+      });
+    }
+
+    return rows.map((row) => {
+      const a = captureAnalysisByCapture.get(row.id) ?? null;
+      return {
+        captureId: row.id,
+        createdAt: row.createdAt.toISOString(),
+        workoutId: row.workoutId,
+        workoutExerciseId: row.workoutExerciseId,
+        exerciseId: row.exerciseId,
+        exerciseName: exNameById.get(row.exerciseId) ?? null,
+        vbtProfile: asVbtProfile(row.vbtProfile) ?? "overhead_press",
+        phase: row.phase,
+        hasCsv: Boolean(row.csvPath),
+        systemReps: a ? a.systemReps : null,
+        rpeBase: a ? a.rpeBase : null,
+        rpePersonal: a ? a.rpePersonal : null,
+        romAvgCm: a && a.romReliable ? a.romAvgCm : null,
+        romReliable: a ? a.romReliable : null,
+        mcvAvgMs: a ? a.mcvAvgMs : null,
+        vlPct: a ? a.vlPct : null,
+        linkedSet: setByCapture.get(row.id) ?? null,
+      };
+    });
+  }
+
+  /**
+   * Legge solo lo snapshot immutabile `source: "capture"` e la serie utente collegata,
+   * senza toccare bridge/analyzer e senza esporre percorsi CSV o token interni.
+   */
+  function getCaptureReport(
+    instanceId: string,
+    captureId: string,
+  ): VbtCaptureReportDetail {
+    ensureReconciled();
+    const row = requireOwnedCaptureRow(instanceId, captureId);
+
+    const exRow = db
+      .select({ name: exercises.name })
+      .from(exercises)
+      .where(
+        and(
+          eq(exercises.id, row.exerciseId),
+          eq(exercises.instanceId, instanceId),
+        ),
+      )
+      .get();
+
+    const captureAnalysisRow = db
+      .select()
+      .from(vbtAnalyses)
+      .where(
+        and(
+          eq(vbtAnalyses.instanceId, instanceId),
+          eq(vbtAnalyses.captureId, captureId),
+          eq(vbtAnalyses.source, "capture"),
+        ),
+      )
+      .orderBy(desc(vbtAnalyses.createdAt), desc(sql`rowid`))
+      .get();
+
+    const reanalyzeCountRow = db
+      .select({ count: sql<number>`count(*)` })
+      .from(vbtAnalyses)
+      .where(
+        and(
+          eq(vbtAnalyses.instanceId, instanceId),
+          eq(vbtAnalyses.captureId, captureId),
+          eq(vbtAnalyses.source, "reanalyze"),
+        ),
+      )
+      .get();
+
+    const setRow = db
+      .select({
+        setId: workoutSets.id,
+        setNumber: workoutSets.setNumber,
+        setType: workoutSets.setType,
+        weightKg: workoutSets.weightKg,
+        reps: workoutSets.reps,
+        rpe: workoutSets.rpe,
+      })
+      .from(workoutSets)
+      .innerJoin(
+        workoutExercises,
+        eq(workoutSets.workoutExerciseId, workoutExercises.id),
+      )
+      .where(
+        and(
+          eq(workoutExercises.instanceId, instanceId),
+          eq(workoutSets.vbtCaptureId, captureId),
+        ),
+      )
+      .get();
+
+    return {
+      capture: {
+        captureId: row.id,
+        createdAt: row.createdAt.toISOString(),
+        startedAt: row.startedAt ? row.startedAt.toISOString() : null,
+        endedAt: row.endedAt ? row.endedAt.toISOString() : null,
+        workoutId: row.workoutId,
+        workoutExerciseId: row.workoutExerciseId,
+        exerciseId: row.exerciseId,
+        exerciseName: exRow?.name ?? null,
+        variantId: row.variantId ?? null,
+        vbtProfile: asVbtProfile(row.vbtProfile) ?? "overhead_press",
+        heightCm: row.heightCm ?? null,
+        loadKg: row.loadKg ?? null,
+        phase: row.phase,
+        hasCsv: Boolean(row.csvPath),
+        error: row.error ?? null,
+      },
+      captureAnalysis: captureAnalysisRow
+        ? toAnalysisDto(captureAnalysisRow)
+        : null,
+      reanalyzeCount: Number(reanalyzeCountRow?.count ?? 0),
+      linkedSet: setRow
+        ? {
+            setId: setRow.setId,
+            setNumber: setRow.setNumber,
+            setType: setRow.setType,
+            weightKg: setRow.weightKg,
+            reps: setRow.reps,
+            rpe: setRow.rpe ?? null,
+          }
+        : null,
+    };
+  }
+
   return {
     config,
     reconcileStaleCaptures,
@@ -2656,6 +2925,8 @@ export function createVbtService(deps: VbtServiceDeps = {}) {
     createCapture,
     getCapture,
     listCaptures,
+    listCaptureReports,
+    getCaptureReport,
     startCapture,
     terminateCapture,
     cancelCapture,

@@ -36,6 +36,25 @@ usarli. Qui c'è il metodo; gli approfondimenti stanno nelle reference:
 8. **Artefatti**: solo su richiesta o per ciò che il pannello non mostra (programma di 4
    settimane leggibile, report del mese, guida esercizi), con la skill `artefatti` del Core.
 
+## Misura VBT (AirPods)
+
+- **Quando leggerla**: su domande riguardanti velocità (MCV, Vpeak), ROM, fatica/perdita di
+  velocità (VL), RPE stimato o serie `Misurata con AirPods`. Cerca prima con
+  `gym_vbt_list_captures` (o `gym_list_workouts`) e apri il referto con `gym_vbt_get_analysis`:
+  mai inventare numeri.
+- **Valori sistema vs utente**: mostra sempre entrambi senza dire che l'utente ha «sbagliato» il
+  dato; la serie salvata conserva i valori utente, lo snapshot iniziale `capture` conserva la
+  lettura del sistema.
+- **Note deterministiche e limiti**: `rpeBase` (`est_rpe`) è un'euristica dalla perdita di
+  velocità; `rpePersonal` compare solo con abbastanza serie calibrate. Se `romReliable` è
+  `false` non presentare cm come misurati e riporta sempre eventuali note di qualità o anomalie.
+- **Rianalisi (`gym_vbt_reanalyze`)**: solo su richiesta o what-if esplicito con parametri
+  ammessi (`heightCm`, `loadKg`, `romMode`, `smoothHz`, `exercise`). È una prova esplorativa:
+  crea una nuova snapshot `reanalyze` lasciando intatti snapshot `capture` e serie salvata;
+  dichiara sempre i parametri cambiati.
+- **Nessun avvio/stop da chat**: in questa versione la misura si gestisce solo dal pulsante
+  `Misura` nel pannello Allenamento.
+
 ## Cosa non fai
 
 - Non tocchi la dieta: leggi solo `diet_get_nutrition_state` per contesto (deficit, trend peso,

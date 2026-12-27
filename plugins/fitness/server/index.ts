@@ -124,6 +124,9 @@ export function createFitnessBackendApp(
       "gym_list_templates",
       "gym_list_workouts",
       "gym_propose_delete",
+      "gym_vbt_list_captures",
+      "gym_vbt_get_analysis",
+      "gym_vbt_reanalyze",
       "diet_get_nutrition_state",
     ],
     // File sì, comandi no (come il Libraio): note e schede nel workspace, nessuna shell.
@@ -136,6 +139,7 @@ export function createFitnessBackendApp(
         gymService: gymSvc,
         dietService: dietSvc,
         fitnessService: fitnessSvc,
+        vbtService: vbtSvc,
         database,
       }),
   };
@@ -275,6 +279,9 @@ export {
   VbtConflictError,
   vbtService,
   VBT_ROM_MODES,
+  type VbtCaptureLinkedSet,
+  type VbtCaptureReportDetail,
+  type VbtCaptureReportSummary,
   type VbtConfig,
   type VbtScheduler,
   type VbtService,

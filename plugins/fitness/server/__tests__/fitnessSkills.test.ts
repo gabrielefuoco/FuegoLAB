@@ -67,6 +67,11 @@ describe("Fitness: skill degli agenti (ticket 237)", () => {
     expect(skill).toContain("deload");
     expect(skill).toContain("ACWR");
     expect(skill).toContain("artefatti");
+    expect(skill).toContain("Misura VBT (AirPods)");
+    expect(skill).toContain("gym_vbt_list_captures");
+    expect(skill).toContain("gym_vbt_get_analysis");
+    expect(skill).toContain("gym_vbt_reanalyze");
+    expect(skill).toContain("Misura");
     expect(files["references/progressione.md"]).toContain("e1RM");
     expect(files["references/progressione.md"]).toContain("RIR");
     expect(files["references/progressione.md"]).toContain("Stallo");
@@ -131,6 +136,9 @@ describe("Fitness: skill degli agenti (ticket 237)", () => {
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("gym_list_templates");
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("Esiti delle card HITL");
     expect(GYM_COACH_SYSTEM_PROMPT).toContain("non è stato salvato");
+    expect(GYM_COACH_SYSTEM_PROMPT).toContain("gym_vbt_list_captures");
+    expect(GYM_COACH_SYSTEM_PROMPT).toContain("gym_vbt_get_analysis");
+    expect(GYM_COACH_SYSTEM_PROMPT).toContain("gym_vbt_reanalyze");
 
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("nutrizione");
     expect(DIETITIAN_SYSTEM_PROMPT).toContain("propose_form");

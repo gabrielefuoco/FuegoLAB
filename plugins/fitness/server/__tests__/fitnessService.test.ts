@@ -242,6 +242,9 @@ describe("Fitness App: Segregazione Agenti, Registry & Prompt", () => {
       "gym_list_templates",
       "gym_list_workouts",
       "gym_propose_delete",
+      "gym_vbt_list_captures",
+      "gym_vbt_get_analysis",
+      "gym_vbt_reanalyze",
       "diet_get_nutrition_state",
     ]);
     expect(coachNames.some((n) => n.startsWith("diet_propose_"))).toBe(false);

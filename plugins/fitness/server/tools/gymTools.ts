@@ -1,9 +1,14 @@
-import type {
-  GymExerciseTuningPayload,
-  GymTemplatePayload,
+import {
+  VBT_PROFILE_KEYS,
+  type GymExerciseTuningPayload,
+  type GymTemplatePayload,
+  type ReanalyzeVbtCaptureRequest,
+  type VbtAnalysisDto,
+  type VbtRepDto,
 } from "@fuegolab/shared/fitness";
 import { Type, type Static } from "typebox";
 import { proposePendingAction } from "@core/hitl/propose";
+import { AppError } from "@core/http/errors";
 import type {
   CustomToolDefinition,
   ToolContext,
@@ -11,11 +16,16 @@ import type {
 import { dietService as defaultDietService } from "../dietService";
 import { gymService as defaultGymService } from "../gymService";
 import {
+  VBT_ROM_MODES,
+  type VbtCaptureLinkedSet,
+} from "../vbtService";
+import {
   createDietGetNutritionStateTool,
   createGymGetMetricsTool,
   GYM_TOOL_LABELS,
   instanceIdOf,
   resolveFitnessService,
+  resolveVbtService,
   textResult,
   type FitnessToolsDeps,
 } from "./shared";
@@ -150,14 +160,215 @@ const GymProposeDeleteParamsSchema = Type.Object({
   ),
 });
 
+const GymVbtListCapturesParamsSchema = Type.Object({
+  exerciseId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "Filtra per ID esercizio specifico",
+    }),
+  ),
+  workoutId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      description: "Filtra per ID sessione di allenamento",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Number({
+      minimum: 1,
+      maximum: 20,
+      description: "Numero massimo di catture da restituire (1–20, default 10)",
+    }),
+  ),
+});
+
+const GymVbtGetAnalysisParamsSchema = Type.Object({
+  captureId: Type.String({
+    minLength: 1,
+    description: "ID della cattura VBT da leggere",
+  }),
+  includeReps: Type.Optional(
+    Type.Boolean({
+      description:
+        "Include la tabella compatta per ripetizione (default true; sopra 30 rep mostra prime 15 e ultime 15)",
+    }),
+  ),
+});
+
+const VbtProfileLiteralSchema = Type.Union(
+  VBT_PROFILE_KEYS.map((key) => Type.Literal(key)),
+  {
+    description:
+      "Profilo di movimento alternativo tra i sei supportati, solo per prove what-if esplicite",
+  },
+);
+
+const VbtRomModeLiteralSchema = Type.Union(
+  VBT_ROM_MODES.map((mode) => Type.Literal(mode)),
+  {
+    description:
+      "Modalità stima ROM ammessa dall'analizzatore (auto, displacement, projection, gyro)",
+  },
+);
+
+const GymVbtReanalyzeParamsSchema = Type.Object(
+  {
+    captureId: Type.String({
+      minLength: 1,
+      description: "ID della cattura VBT con CSV archiviato da rianalizzare",
+    }),
+    heightCm: Type.Optional(
+      Type.Number({
+        minimum: 120,
+        maximum: 230,
+        description: "Altezza in cm da usare nella rianalisi",
+      }),
+    ),
+    loadKg: Type.Optional(
+      Type.Number({
+        minimum: 0,
+        maximum: 1000,
+        description: "Carico in kg da usare nella rianalisi",
+      }),
+    ),
+    romMode: Type.Optional(VbtRomModeLiteralSchema),
+    smoothHz: Type.Optional(
+      Type.Number({
+        minimum: 0.5,
+        maximum: 10,
+        description: "Frequenza filtro smoothing in Hz (default 2,5)",
+      }),
+    ),
+    exercise: Type.Optional(VbtProfileLiteralSchema),
+  },
+  { additionalProperties: false },
+);
+
+const VBT_REPS_TABLE_MAX = 30;
+const VBT_REPS_TABLE_EDGE = 15;
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
+
+function formatCompactRep(rep: VbtRepDto, romReliable: boolean) {
+  const flags: string[] = [];
+  if (rep.partial) flags.push("parziale");
+  if (rep.anomalous) flags.push("anomala");
+  if (rep.truncated) flags.push(`troncata:${rep.truncated}`);
+  if (rep.outOfEar) flags.push("fuori_orecchio");
+  return {
+    i: rep.i,
+    romCm: romReliable ? rep.romCm : null,
+    mcvMs: rep.mcvMs,
+    vPeakMs: rep.vPeakMs,
+    ...(flags.length > 0 ? { flags } : {}),
+  };
+}
+
+function buildCompactRepsTable(reps: VbtRepDto[], romReliable: boolean) {
+  if (reps.length <= VBT_REPS_TABLE_MAX) {
+    return {
+      reps: reps.map((rep) => formatCompactRep(rep, romReliable)),
+      repsTotal: reps.length,
+      repsTruncated: false,
+      repsNote: null as string | null,
+    };
+  }
+  const head = reps.slice(0, VBT_REPS_TABLE_EDGE);
+  const tail = reps.slice(-VBT_REPS_TABLE_EDGE);
+  return {
+    reps: [...head, ...tail].map((rep) => formatCompactRep(rep, romReliable)),
+    repsTotal: reps.length,
+    repsTruncated: true,
+    repsNote: `Tabella troncata: mostrate prime ${VBT_REPS_TABLE_EDGE} e ultime ${VBT_REPS_TABLE_EDGE} di ${reps.length} ripetizioni totali.`,
+  };
+}
+
+function buildSystemUserDiff(
+  analysis: Pick<VbtAnalysisDto, "systemReps" | "rpeBase" | "rpePersonal">,
+  linkedSet: VbtCaptureLinkedSet | null,
+) {
+  if (!linkedSet) return null;
+  const rpeRef = analysis.rpePersonal ?? analysis.rpeBase;
+  const rpeReferenceSource =
+    analysis.rpePersonal !== null
+      ? ("personal" as const)
+      : analysis.rpeBase !== null
+        ? ("base" as const)
+        : null;
+  return {
+    repsDiff: linkedSet.reps - analysis.systemReps,
+    rpeDiff:
+      linkedSet.rpe !== null && rpeRef !== null
+        ? roundTo(linkedSet.rpe - rpeRef, 1)
+        : null,
+    rpeReferenceSource,
+  };
+}
+
+function buildReanalyzeDiff(
+  base: VbtAnalysisDto | null,
+  next: VbtAnalysisDto,
+) {
+  if (!base) return null;
+  const romDiff =
+    base.romReliable &&
+    next.romReliable &&
+    base.romAvgCm !== null &&
+    next.romAvgCm !== null
+      ? roundTo(next.romAvgCm - base.romAvgCm, 1)
+      : null;
+  const vlDiff =
+    base.vlPct !== null && next.vlPct !== null
+      ? roundTo(next.vlPct - base.vlPct, 1)
+      : null;
+  const rpeBaseDiff =
+    base.rpeBase !== null && next.rpeBase !== null
+      ? roundTo(next.rpeBase - base.rpeBase, 1)
+      : null;
+  const mcvDiff =
+    base.mcvAvgMs !== null && next.mcvAvgMs !== null
+      ? roundTo(next.mcvAvgMs - base.mcvAvgMs, 3)
+      : null;
+  return {
+    systemReps: next.systemReps - base.systemReps,
+    romAvgCm: romDiff,
+    mcvAvgMs: mcvDiff,
+    vlPct: vlDiff,
+    rpeBase: rpeBaseDiff,
+  };
+}
+
+function formatVbtToolError(err: unknown, fallback: string) {
+  if (err instanceof AppError) {
+    const message =
+      err.status === 404 && !err.message.includes("404")
+        ? `${err.message} (404).`
+        : err.message;
+    return textResult({
+      status: "error",
+      code: err.code,
+      httpStatus: err.status,
+      message,
+    });
+  }
+  return textResult({
+    status: "error",
+    message: err instanceof Error ? err.message : fallback,
+  });
+}
+
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
 }
 
 /**
  * Tool esclusivi del Coach Palestra (`gym-coach`):
- * 5 tool gym + 1 tool dieta cross-space in sola lettura (`diet_get_nutrition_state`).
- * Non espone MAI tool di scrittura dieta (`diet_propose_*`).
+ * tool gym (inclusi i 3 tool VBT di lettura/rianalisi) + 1 tool dieta cross-space
+ * in sola lettura (`diet_get_nutrition_state`).
+ * Non espone MAI tool di scrittura dieta (`diet_propose_*`) né avvio/stop catture VBT.
  */
 export function createGymCoachTools(
   ctx: ToolContext,
@@ -166,6 +377,7 @@ export function createGymCoachTools(
   const gymSvc = deps.gymService ?? defaultGymService;
   const dietSvc = deps.dietService ?? defaultDietService;
   const fitnessSvc = resolveFitnessService(deps);
+  const vbtSvc = resolveVbtService(deps);
   const database = deps.database;
 
   return [
@@ -729,6 +941,202 @@ export function createGymCoachTools(
               ? `Proposta eliminazione scheda "${payload.name}" in attesa di conferma utente.`
               : `Proposta eliminazione workout "${payload.title}" (${payload.status}) in attesa di conferma utente.`,
         });
+      },
+    },
+
+    {
+      name: "gym_vbt_list_captures",
+      label: GYM_TOOL_LABELS.gym_vbt_list_captures!,
+      description:
+        "Elenca le catture VBT (AirPods) dell'istanza corrente in formato compatto con captureId, data, esercizio, rep e RPE stimati dal sistema, eventuale serie utente collegata e presenza del CSV archiviato.",
+      parameters: GymVbtListCapturesParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymVbtListCapturesParamsSchema>,
+      ) {
+        try {
+          const limit = Math.max(1, Math.min(20, params.limit ?? 10));
+          const rows = vbtSvc.listCaptureReports(instanceIdOf(ctx), {
+            exerciseId: params.exerciseId,
+            workoutId: params.workoutId,
+            limit,
+          });
+          return textResult({
+            total: rows.length,
+            captures: rows.map((r) => ({
+              captureId: r.captureId,
+              createdAt: r.createdAt,
+              workoutId: r.workoutId,
+              exerciseId: r.exerciseId,
+              exerciseName: r.exerciseName,
+              vbtProfile: r.vbtProfile,
+              phase: r.phase,
+              systemReps: r.systemReps,
+              rpeBase: r.rpeBase,
+              rpePersonal: r.rpePersonal,
+              userSet: r.linkedSet
+                ? {
+                    reps: r.linkedSet.reps,
+                    rpe: r.linkedSet.rpe,
+                    weightKg: r.linkedSet.weightKg,
+                  }
+                : null,
+              hasCsv: r.hasCsv,
+            })),
+          });
+        } catch (err) {
+          return formatVbtToolError(err, "Errore lettura catture VBT.");
+        }
+      },
+    },
+
+    {
+      name: "gym_vbt_get_analysis",
+      label: GYM_TOOL_LABELS.gym_vbt_get_analysis!,
+      description:
+        "Legge il referto VBT precalcolato (snapshot iniziale capture, senza chiamare l'analizzatore) e l'eventuale serie utente collegata, mostrando valori sistema vs utente, differenze e note deterministiche.",
+      parameters: GymVbtGetAnalysisParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymVbtGetAnalysisParamsSchema>,
+      ) {
+        try {
+          const report = vbtSvc.getCaptureReport(
+            instanceIdOf(ctx),
+            params.captureId,
+          );
+          const analysis = report.captureAnalysis;
+          if (!analysis) {
+            return textResult({
+              status: "error",
+              code: "NOT_FOUND",
+              httpStatus: 404,
+              message:
+                "Nessuna analisi precalcolata (source: capture) disponibile per questa cattura (404).",
+            });
+          }
+
+          const includeReps = params.includeReps !== false;
+          const romReliable = analysis.romReliable === true;
+          const repsBlock = includeReps
+            ? buildCompactRepsTable(analysis.reps, romReliable)
+            : null;
+          const userSet = report.linkedSet
+            ? {
+                setId: report.linkedSet.setId,
+                setNumber: report.linkedSet.setNumber,
+                setType: report.linkedSet.setType,
+                reps: report.linkedSet.reps,
+                rpe: report.linkedSet.rpe,
+                weightKg: report.linkedSet.weightKg,
+              }
+            : null;
+
+          return textResult({
+            captureId: report.capture.captureId,
+            analysisId: analysis.analysisId,
+            source: "capture",
+            createdAt: report.capture.createdAt,
+            workoutId: report.capture.workoutId,
+            exerciseId: report.capture.exerciseId,
+            exerciseName: report.capture.exerciseName,
+            vbtProfile: report.capture.vbtProfile,
+            loadKg: report.capture.loadKg,
+            hasCsv: report.capture.hasCsv,
+            reanalyzeCount: report.reanalyzeCount,
+            systemReps: analysis.systemReps,
+            rpeBase: analysis.rpeBase,
+            rpePersonal: analysis.rpePersonal,
+            romAvgCm: romReliable ? analysis.romAvgCm : null,
+            romReliable,
+            romFallback: analysis.romFallback,
+            romSource: analysis.romSource,
+            mcvAvgMs: analysis.mcvAvgMs,
+            vlPct: analysis.vlPct,
+            notes: analysis.notes.map((n) => ({
+              code: n.code,
+              severity: n.severity ?? "info",
+              message: n.message,
+            })),
+            ...(repsBlock ? repsBlock : {}),
+            userSet,
+            diff: buildSystemUserDiff(analysis, report.linkedSet),
+          });
+        } catch (err) {
+          return formatVbtToolError(err, "Errore lettura referto VBT.");
+        }
+      },
+    },
+
+    {
+      name: "gym_vbt_reanalyze",
+      label: GYM_TOOL_LABELS.gym_vbt_reanalyze!,
+      description:
+        "Rilancia l'analisi VBT sul CSV archiviato con soli parametri ammessi (what-if esplicito) e salva una nuova snapshot source: reanalyze. Non modifica la serie salvata né lo snapshot iniziale capture.",
+      parameters: GymVbtReanalyzeParamsSchema,
+      async execute(
+        _toolCallId: string,
+        params: Static<typeof GymVbtReanalyzeParamsSchema>,
+      ) {
+        const instanceId = instanceIdOf(ctx);
+        // Whitelist esplicita anche a runtime: nessun parametro arbitrario verso l'analyzer.
+        const whitelisted: ReanalyzeVbtCaptureRequest = {};
+        if (params.heightCm !== undefined) whitelisted.heightCm = params.heightCm;
+        if (params.loadKg !== undefined) whitelisted.loadKg = params.loadKg;
+        if (params.romMode !== undefined) whitelisted.romMode = params.romMode;
+        if (params.smoothHz !== undefined) whitelisted.smoothHz = params.smoothHz;
+        if (params.exercise !== undefined) whitelisted.exercise = params.exercise;
+
+        let baseline: VbtAnalysisDto | null = null;
+        try {
+          const report = vbtSvc.getCaptureReport(instanceId, params.captureId);
+          baseline = report.captureAnalysis;
+        } catch (err) {
+          return formatVbtToolError(err, "Cattura VBT non trovata.");
+        }
+
+        try {
+          const result = await vbtSvc.reanalyzeCapture(
+            instanceId,
+            params.captureId,
+            whitelisted,
+          );
+          const next = result.analysis;
+          const romReliable = next.romReliable === true;
+          return textResult({
+            status: "reanalyzed",
+            captureId: params.captureId,
+            analysisId: result.analysisId,
+            source: "reanalyze",
+            params: {
+              exercise: next.params.exercise,
+              heightCm: next.params.heightCm,
+              loadKg: next.params.loadKg,
+              romMode: next.params.romMode,
+              smoothHz: next.params.smoothHz,
+            },
+            summary: {
+              systemReps: next.systemReps,
+              rpeBase: next.rpeBase,
+              rpePersonal: next.rpePersonal,
+              romAvgCm: romReliable ? next.romAvgCm : null,
+              romReliable,
+              romFallback: next.romFallback,
+              romSource: next.romSource,
+              mcvAvgMs: next.mcvAvgMs,
+              vlPct: next.vlPct,
+            },
+            notes: next.notes.map((n) => ({
+              code: n.code,
+              severity: n.severity ?? "info",
+              message: n.message,
+            })),
+            diffVsCapture: buildReanalyzeDiff(baseline, next),
+            note: "Analisi what-if salvata come nuova snapshot (source: reanalyze). Lo snapshot iniziale (capture) e la serie salvata non sono stati modificati.",
+          });
+        } catch (err) {
+          return formatVbtToolError(err, "Rianalisi VBT non riuscita.");
+        }
       },
     },
 
