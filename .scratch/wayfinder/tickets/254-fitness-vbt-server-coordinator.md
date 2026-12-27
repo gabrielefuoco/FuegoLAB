@@ -3,7 +3,7 @@ id: 254
 title: "Fitness VBT: servizio server, coordinamento cattura e collegamento serie"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: agy
 blocked_by: [253]
 milestone: M20
 created: 2026-12-27
