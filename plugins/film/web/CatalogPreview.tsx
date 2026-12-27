@@ -7,6 +7,7 @@ import {
   type FilmExploreEntryDto,
   type FilmExploreFonte,
   type FilmExploreTipo,
+  type FilmPreviewCardDto,
   type FilmPreviewResponseDto,
 } from "./api";
 
@@ -237,12 +238,14 @@ export function useLazyPreviewObserver(
 export function CatalogPreviewStrip({
   state,
   onRetry,
+  onOpenDetail,
   showYear = true,
   posterWidthClass = "w-20",
   showDiagnosis = true,
 }: {
   state?: PreviewCacheState;
   onRetry: () => void;
+  onOpenDetail?: (card: FilmPreviewCardDto, trigger: HTMLElement | null) => void;
   showYear?: boolean;
   posterWidthClass?: string;
   showDiagnosis?: boolean;
@@ -310,35 +313,60 @@ export function CatalogPreviewStrip({
   return (
     <div data-testid="film-explore-preview" className="space-y-1.5">
       <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
-        {visibleCards.map((card) => (
-          <div key={card.id} className={`${posterWidthClass} shrink-0 space-y-1`}>
-            <div
-              className={`aspect-[2/3] ${posterWidthClass} overflow-hidden rounded-control border border-subtle bg-elevated`}
-            >
-              {card.poster ? (
-                <img
-                  src={card.poster}
-                  alt={card.titolo ?? t("film.rowUntitled")}
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                  {t("film.rowNoPosterFallback")}
-                </div>
-              )}
+        {visibleCards.map((card) => {
+          const cardTitle = card.titolo ?? t("film.rowUntitled");
+          const canOpen = Boolean(onOpenDetail && card.id?.trim());
+          const inner = (
+            <>
+              <div
+                className={`aspect-[2/3] ${posterWidthClass} overflow-hidden rounded-control border border-subtle bg-elevated`}
+              >
+                {card.poster ? (
+                  <img
+                    src={card.poster}
+                    alt={cardTitle}
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
+                    {t("film.rowNoPosterFallback")}
+                  </div>
+                )}
+              </div>
+              <p
+                className="line-clamp-2 text-micro font-medium leading-tight text-primary"
+                title={card.titolo ?? undefined}
+              >
+                {cardTitle}
+              </p>
+              {showYear && card.anno ? (
+                <p className="text-data text-muted tabular-nums">{card.anno}</p>
+              ) : null}
+            </>
+          );
+
+          if (canOpen) {
+            return (
+              <button
+                key={card.id}
+                type="button"
+                data-detail-card-id={card.id}
+                aria-label={t("film.detailOpenAria", { titolo: cardTitle })}
+                onClick={(event) => onOpenDetail?.(card, event.currentTarget)}
+                className={`${posterWidthClass} shrink-0 cursor-pointer space-y-1 text-left transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-85 active:opacity-75 motion-reduce:transition-none`}
+              >
+                {inner}
+              </button>
+            );
+          }
+
+          return (
+            <div key={card.id} className={`${posterWidthClass} shrink-0 space-y-1`}>
+              {inner}
             </div>
-            <p
-              className="line-clamp-2 text-micro font-medium leading-tight text-primary"
-              title={card.titolo ?? undefined}
-            >
-              {card.titolo ?? t("film.rowUntitled")}
-            </p>
-            {showYear && card.anno ? (
-              <p className="text-data text-muted tabular-nums">{card.anno}</p>
-            ) : null}
-          </div>
-        ))}
+          );
+        })}
       </div>
       {showDiagnosis ? (
         <p className="text-data text-muted tabular-nums">

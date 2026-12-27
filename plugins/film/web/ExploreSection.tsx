@@ -18,6 +18,7 @@ import type {
   FilmExploreGroupKey,
   FilmExploreTipo,
   FilmHydratedRowDto,
+  FilmPreviewCardDto,
 } from "./api";
 import {
   CatalogPreviewStrip,
@@ -71,6 +72,10 @@ export interface ExploreSectionProps {
   compileBannerNode?: ReactNode;
   onActivate: (entry: FilmExploreEntryDto) => void;
   onRetry: () => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+  ) => void;
 }
 
 /**
@@ -91,6 +96,7 @@ export function ExploreSection({
   compileBannerNode,
   onActivate,
   onRetry,
+  onOpenDetail,
 }: ExploreSectionProps) {
   const [selectedGroup, setSelectedGroup] = useState<FilmExploreGroupKey | null>(null);
   const [search, setSearch] = useState("");
@@ -343,6 +349,7 @@ export function ExploreSection({
                 onActivate={onActivate}
                 onTogglePreview={handleTogglePreview}
                 onRetryPreview={(item) => requestPreview(item, { force: true })}
+                onOpenDetail={onOpenDetail}
               />
             );
           })}
@@ -360,6 +367,10 @@ interface ExploreEntryItemProps {
   onActivate: (entry: FilmExploreEntryDto) => void;
   onTogglePreview: (entry: FilmExploreEntryDto) => void;
   onRetryPreview: (entry: FilmExploreEntryDto) => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+  ) => void;
 }
 
 function ExploreEntryItem({
@@ -370,6 +381,7 @@ function ExploreEntryItem({
   onActivate,
   onTogglePreview,
   onRetryPreview,
+  onOpenDetail,
 }: ExploreEntryItemProps) {
   const articleRef = useRef<HTMLElement | null>(null);
   useLazyPreviewObserver(articleRef, entry, isExpanded, previewState, onVisible);
@@ -413,6 +425,11 @@ function ExploreEntryItem({
         <CatalogPreviewStrip
           state={previewState}
           onRetry={() => onRetryPreview(entry)}
+          onOpenDetail={
+            onOpenDetail
+              ? (card, trigger) => onOpenDetail(card, { entry, trigger })
+              : undefined
+          }
         />
       ) : null}
 

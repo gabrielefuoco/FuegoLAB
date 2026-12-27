@@ -710,6 +710,46 @@ export async function searchFilmTitles(
   return Array.isArray(data.results) ? data.results : [];
 }
 
+export interface FilmDetailDto {
+  tmdbId: number | null;
+  medium: "movie" | "series";
+  titolo: string;
+  anno: string | null;
+  poster: string | null;
+  trama: string | null;
+  voto: number | null;
+  generi: string[];
+  durata: string | null;
+  trailer: { ytId: string; url: string } | null;
+  anime?: boolean;
+}
+
+export async function fetchFilmDetail(
+  instanceId: string,
+  params: { id?: string; tmdbId?: number; medium: "movie" | "series" },
+): Promise<FilmDetailDto> {
+  const query = new URLSearchParams({
+    instance: instanceId,
+    medium: params.medium,
+  });
+  const trimmedId = params.id?.trim();
+  if (trimmedId) {
+    query.set("id", trimmedId);
+  } else if (
+    typeof params.tmdbId === "number" &&
+    Number.isSafeInteger(params.tmdbId) &&
+    params.tmdbId > 0
+  ) {
+    query.set("tmdbId", String(params.tmdbId));
+  } else {
+    throw new FilmApiError(t("film.apiDetailError"), 400);
+  }
+  return richiesta<FilmDetailDto>(
+    `/api/film/scheda?${query.toString()}`,
+    t("film.apiDetailError"),
+  );
+}
+
 export function filmKeys(userId: string, instanceId: string) {
   return {
     all: ["film", userId, instanceId] as const,

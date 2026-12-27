@@ -33,6 +33,7 @@ import type {
   FilmExploreEntryDto,
   FilmHydratedRowDto,
   FilmInstallDto,
+  FilmPreviewCardDto,
   FilmProfileDto,
   FilmRowsDto,
   FilmStateDto,
@@ -994,6 +995,10 @@ export interface HomeCatalogsSectionProps {
   onRetryExplore: () => void;
   onRetryRows: () => void;
   onGoToExplore?: () => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+  ) => void;
 }
 
 /**
@@ -1021,6 +1026,7 @@ export function HomeCatalogsSection({
   onRetryExplore,
   onRetryRows,
   onGoToExplore,
+  onOpenDetail,
 }: HomeCatalogsSectionProps) {
   const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
   const { previews, requestPreview, getCachedPreview } = useCatalogPreviewQueue(
@@ -1181,6 +1187,15 @@ export function HomeCatalogsSection({
                 onRename={onRenameRow}
                 onMove={(_rowId, dir) => onMoveCatalog(item.id, dir)}
                 onHide={onHideRow}
+                onOpenDetail={
+                  onOpenDetail
+                    ? (card, trigger) =>
+                        onOpenDetail(card, {
+                          ...(entry ? { entry } : {}),
+                          trigger,
+                        })
+                    : undefined
+                }
               />
             );
           }
@@ -1200,6 +1215,12 @@ export function HomeCatalogsSection({
               onMove={onMoveCatalog}
               onTogglePreview={handleTogglePreview}
               onRetryPreview={(entry) => requestPreview(entry, { force: true })}
+              onOpenDetail={
+                onOpenDetail
+                  ? (card, entry, trigger) =>
+                      onOpenDetail(card, { entry, trigger })
+                  : undefined
+              }
             />
           );
         })}

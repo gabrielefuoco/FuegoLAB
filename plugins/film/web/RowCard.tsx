@@ -9,7 +9,11 @@ import {
   DropdownMenuTrigger,
 } from "@/core/ui/shadcn/dropdown-menu";
 import { Switch } from "@/core/ui/shadcn/switch";
-import type { FilmExploreEntryDto, FilmHydratedRowDto } from "./api";
+import type {
+  FilmExploreEntryDto,
+  FilmHydratedRowDto,
+  FilmPreviewCardDto,
+} from "./api";
 import { exploreTypeLabel } from "./CatalogPreview";
 import { CURA_ROW_NAME_MAX, CureEditError, validaNomeRiga } from "../shared/cureEditing";
 
@@ -33,6 +37,7 @@ export interface RowCardProps {
   onRename: (rowId: string, nextName: string) => Promise<boolean>;
   onMove: (rowId: string, direction: "su" | "giu") => void;
   onHide?: (row: FilmHydratedRowDto) => void;
+  onOpenDetail?: (card: FilmPreviewCardDto, trigger: HTMLElement | null) => void;
 }
 
 /**
@@ -55,6 +60,7 @@ export function RowCard({
   onRename,
   onMove,
   onHide,
+  onOpenDetail,
 }: RowCardProps) {
   const isOn = row.stato === "accesa";
   const typeText = exploreEntry
@@ -356,30 +362,55 @@ export function RowCard({
               </p>
             ) : null}
             <div className="scroll-slim flex gap-2.5 overflow-x-auto pb-1">
-              {row.card.map((card) => (
-                <div key={card.id} className="w-24 shrink-0 space-y-1">
-                  <div className="aspect-[2/3] w-24 overflow-hidden rounded-control border border-subtle bg-elevated">
-                    {card.poster ? (
-                      <img
-                        src={card.poster}
-                        alt={card.titolo ?? t("film.rowUntitled")}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
-                        {t("film.rowNoPosterFallback")}
-                      </div>
-                    )}
+              {row.card.map((card) => {
+                const cardTitle = card.titolo ?? t("film.rowUntitled");
+                const canOpen = Boolean(onOpenDetail && card.id?.trim());
+                const inner = (
+                  <>
+                    <div className="aspect-[2/3] w-24 overflow-hidden rounded-control border border-subtle bg-elevated">
+                      {card.poster ? (
+                        <img
+                          src={card.poster}
+                          alt={cardTitle}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center px-1 text-center text-micro text-muted">
+                          {t("film.rowNoPosterFallback")}
+                        </div>
+                      )}
+                    </div>
+                    <p
+                      className="line-clamp-2 text-micro font-medium leading-tight text-primary"
+                      title={card.titolo ?? undefined}
+                    >
+                      {cardTitle}
+                    </p>
+                  </>
+                );
+
+                if (canOpen) {
+                  return (
+                    <button
+                      key={card.id}
+                      type="button"
+                      data-detail-card-id={card.id}
+                      aria-label={t("film.detailOpenAria", { titolo: cardTitle })}
+                      onClick={(event) => onOpenDetail?.(card, event.currentTarget)}
+                      className="w-24 shrink-0 cursor-pointer space-y-1 text-left transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-85 active:opacity-75 motion-reduce:transition-none"
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+
+                return (
+                  <div key={card.id} className="w-24 shrink-0 space-y-1">
+                    {inner}
                   </div>
-                  <p
-                    className="line-clamp-2 text-micro font-medium leading-tight text-primary"
-                    title={card.titolo ?? undefined}
-                  >
-                    {card.titolo ?? t("film.rowUntitled")}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

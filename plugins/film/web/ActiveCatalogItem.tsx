@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from "@/core/ui/shadcn/dropdown-menu";
 import { Switch } from "@/core/ui/shadcn/switch";
-import type { FilmExploreEntryDto } from "./api";
+import type { FilmExploreEntryDto, FilmPreviewCardDto } from "./api";
 import {
   CatalogPreviewStrip,
   exploreFonteLabel,
@@ -30,6 +30,11 @@ export interface ActiveCatalogItemProps {
   onMove: (catalogId: string, direction: "su" | "giu") => void;
   onTogglePreview: (entry: FilmExploreEntryDto) => void;
   onRetryPreview: (entry: FilmExploreEntryDto) => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    entry: FilmExploreEntryDto,
+    trigger: HTMLElement | null,
+  ) => void;
 }
 
 /**
@@ -49,6 +54,7 @@ export function ActiveCatalogItem({
   onMove,
   onTogglePreview,
   onRetryPreview,
+  onOpenDetail,
 }: ActiveCatalogItemProps) {
   const articleRef = useRef<HTMLElement | null>(null);
   useLazyPreviewObserver(articleRef, entry, isExpanded, previewState, onVisible);
@@ -122,6 +128,11 @@ export function ActiveCatalogItem({
         <CatalogPreviewStrip
           state={previewState}
           onRetry={() => onRetryPreview(entry)}
+          onOpenDetail={
+            onOpenDetail
+              ? (card, trigger) => onOpenDetail(card, entry, trigger)
+              : undefined
+          }
           showYear={false}
           posterWidthClass="w-24"
           showDiagnosis={false}
