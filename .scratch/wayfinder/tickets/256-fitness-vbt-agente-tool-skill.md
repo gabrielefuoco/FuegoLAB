@@ -3,7 +3,7 @@ id: 256
 title: "Fitness VBT: l’agente gym-coach legge i referti e può rianalizzare (tool + skill)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: agy
 blocked_by: [254]
 milestone: M20
 created: 2026-12-27
