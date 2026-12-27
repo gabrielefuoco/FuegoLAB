@@ -2,12 +2,12 @@
 id: 255
 title: "Fitness VBT: schermata Misura B in Allenamento (countdown VAI, live, referto, correzione)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: agy
 blocked_by: [242, 254]
 milestone: M20
 created: 2026-12-27
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -150,3 +150,21 @@ su telefono occupa il pannello), con:
   dal flusso `Serie fatta`.
 - `blocked_by 242`: senza il client per `?instance=`, in multi-istanza la misura finirebbe
   sulla Palestra di default; allineare al contesto attivo.
+
+## Resolution
+
+Chiuso il 2026-12-27. `VbtCaptureView.tsx` (schermata B dentro il pannello Palestra, top bar con
+back e Hz, connecting/ready/live/closing/analyzing/result/error, countdown automatico 3-2-1
+con beep Web Audio, waveform sobria, referto piatto con strip 4 colonne e tabella per rep,
+correzione reps/RPE con `rpePersonal ?? rpeBase` di default e conservazione di entrambi,
+conferma all'uscita senza registrare, errori con Riprova, Wake Lock + `visibilitychange`,
+polling ~350 ms con cleanup), `vbtFormat.ts` (formattazione italiana e mapping motivi),
+`vbtCapture.test.tsx` (9 test con API mockate). `LiveWorkoutView`: pulsante secondario
+`Misura` con motivo leggibile quando spento, una chiamata di status per esercizio/sessione,
+riuso di `handleLogSet` con `{reps, rpe, vbtCaptureId}`, riga ledger piatta; `WorkoutHistoryView`
+mostra lo stesso riassunto. Chiavi query `vbtStatus`/`vbtCapture` per istanza in
+`web/src/core/data/keys.ts`; stringhe in `strings.it.ts` (blocco `fitnessVbt`); keyframes
+waveform in `tokens.css` (rispetta reduced-motion). Verifica: typecheck 0,
+`bun test plugins/fitness web/src/core/theme/__tests__/staticRules.test.ts` 146 pass,
+`build:web` verde. Non fatto: verifica visiva in browser e `ui:check` (server dev spenti in
+questo ambiente); ripristino della schermata B dopo un reload completo della PWA (fuori scope).
