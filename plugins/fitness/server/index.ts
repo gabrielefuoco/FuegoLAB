@@ -31,6 +31,13 @@ import { DIETITIAN_SYSTEM_PROMPT, GYM_COACH_SYSTEM_PROMPT } from "./prompts";
 import { mountDietRoutes } from "./routes/diet";
 import { mountGymRoutes } from "./routes/gym";
 import { mountProfileRoutes } from "./routes/profile";
+import { mountVbtRoutes } from "./routes/vbt";
+import {
+  createVbtService,
+  vbtService as defaultVbtService,
+  type VbtService,
+  type VbtServiceDeps,
+} from "./vbtService";
 import { fitnessSchema } from "./schema";
 import { ensureFoodCatalogue } from "./seed/catalogue";
 import {
@@ -60,6 +67,8 @@ export interface CreateFitnessBackendAppOptions {
    * Lo fornisce il core con il db vero; senza core (test) si usa `options.db`.
    */
   resolveInstance?: InstanceResolver;
+  vbtService?: VbtService;
+  vbt?: Omit<VbtServiceDeps, "db" | "now" | "fetchImpl">;
 }
 
 export function createFitnessBackendApp(
@@ -83,6 +92,17 @@ export function createFitnessBackendApp(
     options.db || options.now
       ? createFitnessService({ db: options.db, now: options.now })
       : defaultFitnessService;
+
+  const vbtSvc: VbtService =
+    options.vbtService ??
+    (options.db || options.now || options.fetchImpl || options.vbt
+      ? createVbtService({
+          db: options.db,
+          now: options.now,
+          fetchImpl: options.fetchImpl,
+          ...options.vbt,
+        })
+      : defaultVbtService);
 
   const database = options.db as unknown as HitlDatabase | undefined;
   const resolveInstance =
@@ -199,10 +219,11 @@ export function createFitnessBackendApp(
           await next();
         });
       }
-      // Un solo punto di composizione: i tre gruppi di rotte vivono in `./routes/*`.
+      // Un solo punto di composizione: i quattro gruppi di rotte vivono in `./routes/*`.
       mountProfileRoutes(api, { fitnessSvc, resolveInstance });
       mountGymRoutes(api, { gymSvc, resolveInstance });
       mountDietRoutes(api, { dietSvc, resolveInstance });
+      mountVbtRoutes(api, { vbtSvc, resolveInstance });
     },
   });
 }
@@ -246,6 +267,20 @@ export {
   type GymService,
   type GymServiceDeps,
 } from "./gymService";
+export {
+  buildVbtNotes,
+  countCsvDataRows,
+  createVbtService,
+  loadVbtConfig,
+  VbtConflictError,
+  vbtService,
+  VBT_ROM_MODES,
+  type VbtConfig,
+  type VbtScheduler,
+  type VbtService,
+  type VbtServiceDeps,
+  type VbtTimerHandle,
+} from "./vbtService";
 export { fitnessCapabilities } from "../capabilities";
 export { fitnessSchema } from "./schema";
 export {

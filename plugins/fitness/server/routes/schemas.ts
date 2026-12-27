@@ -318,3 +318,35 @@ export const FoodsQuerySchema = Type.Object({
   ),
   limit: Type.Optional(Type.Number({ minimum: 1, maximum: 200 })),
 });
+
+const VbtRomModeSchema = Type.Union([
+  Type.Literal("auto"),
+  Type.Literal("displacement"),
+  Type.Literal("projection"),
+  Type.Literal("gyro"),
+]);
+
+export const CreateVbtCaptureSchema = Type.Object(
+  {
+    workoutExerciseId: Type.String({ minLength: 1 }),
+    loadKg: Type.Optional(
+      Type.Union([Type.Number({ minimum: 0, maximum: 1000 }), Type.Null()]),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+export const ReanalyzeVbtCaptureSchema = Type.Object(
+  {
+    exercise: Type.Optional(VbtProfileSchema),
+    heightCm: Type.Optional(
+      Type.Union([Type.Number({ minimum: 120, maximum: 230 }), Type.Null()]),
+    ),
+    loadKg: Type.Optional(
+      Type.Union([Type.Number({ minimum: 0, maximum: 1000 }), Type.Null()]),
+    ),
+    romMode: Type.Optional(VbtRomModeSchema),
+    smoothHz: Type.Optional(Type.Number({ minimum: 0.5, maximum: 10 })),
+  },
+  { additionalProperties: false },
+);

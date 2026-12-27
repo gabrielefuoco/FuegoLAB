@@ -365,6 +365,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         and(
           eq(vbtAnalyses.instanceId, instanceId),
           inArray(vbtAnalyses.captureId, Array.from(captureById.keys())),
+          eq(vbtAnalyses.source, "capture"),
         ),
       )
       .orderBy(desc(vbtAnalyses.createdAt), desc(sql`rowid`))
@@ -1626,12 +1627,16 @@ export function createGymService(deps: GymServiceDeps = {}) {
         ? null
         : estimateE1RM(input.weightKg, input.reps, input.rpe ?? 10);
 
-    // Ticket 253: plumbing base di `vbtCaptureId` (la validazione completa su fase/esercizio
-    // arriva nel ticket 254).
+    // Ticket 254: validazione completa di `vbtCaptureId` (istanza, stesso workout_exercise,
+    // fase `result`, non già collegata).
     const vbtCaptureId = input.vbtCaptureId ?? null;
     if (vbtCaptureId !== null) {
       const capture = db
-        .select({ id: vbtCaptures.id })
+        .select({
+          id: vbtCaptures.id,
+          workoutExerciseId: vbtCaptures.workoutExerciseId,
+          phase: vbtCaptures.phase,
+        })
         .from(vbtCaptures)
         .where(
           and(
@@ -1642,6 +1647,20 @@ export function createGymService(deps: GymServiceDeps = {}) {
         .get();
       if (!capture) {
         throw new AppError("NOT_FOUND", "Cattura VBT non trovata", 404);
+      }
+      if (capture.workoutExerciseId !== woEx.id) {
+        throw new AppError(
+          "VALIDATION",
+          "La cattura VBT non appartiene a questo esercizio della sessione",
+          400,
+        );
+      }
+      if (capture.phase !== "result") {
+        throw new AppError(
+          "VALIDATION",
+          "La cattura VBT non è ancora completata",
+          409,
+        );
       }
       const alreadyLinked = db
         .select({ id: workoutSets.id })

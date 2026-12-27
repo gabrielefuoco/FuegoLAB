@@ -609,7 +609,7 @@ describe("Ticket 253 — gymService e rotte HTTP (profilo, override variante, lo
       }),
     ).toThrow(/Cattura VBT non trovata/);
 
-    // Log valido: deve leggere l'ultima snapshot (`an-re`) e azzerare romAvgCm perché rom_reliable=false
+    // Log valido: deve leggere la snapshot `source: "capture"` (`an-cap`), non la rianalisi (`an-re`)
     const logged = gym.logSet("inst-a", {
       workoutId: woA.id,
       workoutExerciseId: weA.id,
@@ -620,16 +620,16 @@ describe("Ticket 253 — gymService e rotte HTTP (profilo, override variante, lo
     });
     expect(logged.set.vbt).toEqual({
       captureId: "cap-1",
-      analysisId: "an-re",
+      analysisId: "an-cap",
       vbtProfile: "overhead_press",
-      systemReps: 9,
-      rpeBase: 8.5,
+      systemReps: 10,
+      rpeBase: 9.0,
       rpePersonal: null,
-      romAvgCm: null,
-      romReliable: false,
+      romAvgCm: 32.7,
+      romReliable: true,
       romSource: "displacement_3d_extent",
-      mcvAvgMs: 0.48,
-      vlPct: -21.0,
+      mcvAvgMs: 0.5,
+      vlPct: -24.6,
     });
 
     // Secondo log con la stessa cattura -> rifiutato (409)
@@ -655,7 +655,7 @@ describe("Ticket 253 — gymService e rotte HTTP (profilo, override variante, lo
 
     // Verifica tramite getWorkout (hydrateWorkouts)
     const hydrated = gym.getWorkout("inst-a", woA.id);
-    expect(hydrated.exercises[0]?.sets[0]?.vbt?.analysisId).toBe("an-re");
+    expect(hydrated.exercises[0]?.sets[0]?.vbt?.analysisId).toBe("an-cap");
     expect(hydrated.exercises[0]?.sets[1]?.vbt).toBeNull();
   });
 });

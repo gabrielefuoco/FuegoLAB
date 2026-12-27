@@ -162,6 +162,7 @@ export interface VbtCaptureDto {
   workoutId: string;
   workoutExerciseId: string;
   exerciseId: string;
+  exerciseName?: string | null;
   variantId: string | null;
   vbtProfile: VbtProfile;
   heightCm: number | null;
@@ -172,8 +173,67 @@ export interface VbtCaptureDto {
   startedAt: string | null;
   endedAt: string | null;
   error: string | null;
+  timedOut?: boolean;
   createdAt: string;
   latestAnalysis?: VbtAnalysisDto | null;
+}
+
+export type VbtStatusReason =
+  | "missing_profile"
+  | "missing_height"
+  | "bridge_offline"
+  | "capture_active"
+  | "bad_workout_exercise";
+
+export interface VbtStatusResponseDto {
+  available: boolean;
+  reason?: VbtStatusReason;
+  message?: string;
+  bridge: {
+    deviceConnected: boolean;
+  };
+  exercise: {
+    vbtProfile: VbtProfile | null;
+    exerciseId: string;
+    variantId: string;
+    exerciseName?: string;
+  } | null;
+  heightCm: number | null;
+  activeCapture?: {
+    id: string;
+    phase: VbtCapturePhase;
+  } | null;
+}
+
+export interface VbtCaptureLiveDto {
+  reps: number;
+  hz: number;
+  rows: number;
+  updatedAt: string | null;
+}
+
+export interface VbtCaptureDetailResponseDto {
+  capture: VbtCaptureDto;
+  live: VbtCaptureLiveDto;
+  codaRemainingS?: number;
+}
+
+export interface CreateVbtCaptureRequest {
+  workoutExerciseId: string;
+  loadKg?: number | null;
+}
+
+export interface ReanalyzeVbtCaptureRequest {
+  exercise?: VbtProfile | null;
+  heightCm?: number | null;
+  loadKg?: number | null;
+  romMode?: VbtRomMode;
+  smoothHz?: number;
+}
+
+export interface ReanalyzeVbtCaptureResponse {
+  analysisId: string;
+  analysis: VbtAnalysisDto;
 }
 
 export interface VbtSetSummaryDto {
