@@ -1,31 +1,34 @@
-import type {
-  AddWorkoutExerciseRequest,
-  CompleteWorkoutRequest,
-  CreateExerciseRequest,
-  CreateVariantRequest,
-  CreateWorkoutRequest,
-  ExerciseDto,
-  ExerciseMetricsDto,
-  ExerciseVariantDto,
-  GymExerciseTuningPayload,
-  GymMetricsSummaryDto,
-  GymTemplatePayload,
-  LoadSuggestionDto,
-  LogSetRequest,
-  LogSetResponse,
-  MuscleAcwrDto,
-  SetType,
-  TodayScheduleDto,
-  UpdateExerciseRequest,
-  WorkoutDto,
-  WorkoutExerciseDto,
-  WorkoutSetDto,
-  WorkoutStatus,
-  WorkoutSummaryDto,
-  WorkoutTemplateDto,
-  WorkoutTemplateItem,
+import {
+  VBT_PROFILE_KEYS,
+  type AddWorkoutExerciseRequest,
+  type CompleteWorkoutRequest,
+  type CreateExerciseRequest,
+  type CreateVariantRequest,
+  type CreateWorkoutRequest,
+  type ExerciseDto,
+  type ExerciseMetricsDto,
+  type ExerciseVariantDto,
+  type GymExerciseTuningPayload,
+  type GymMetricsSummaryDto,
+  type GymTemplatePayload,
+  type LoadSuggestionDto,
+  type LogSetRequest,
+  type LogSetResponse,
+  type MuscleAcwrDto,
+  type SetType,
+  type TodayScheduleDto,
+  type UpdateExerciseRequest,
+  type VbtProfile,
+  type VbtSetSummaryDto,
+  type WorkoutDto,
+  type WorkoutExerciseDto,
+  type WorkoutSetDto,
+  type WorkoutStatus,
+  type WorkoutSummaryDto,
+  type WorkoutTemplateDto,
+  type WorkoutTemplateItem,
 } from "@fuegolab/shared/fitness";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db as defaultDb } from "@core/db/client";
 import type { HitlTransaction } from "@core/hitl/handlerTypes";
 import { AppError } from "@core/http/errors";
@@ -46,6 +49,8 @@ import {
 import {
   exerciseVariants,
   exercises,
+  vbtAnalyses,
+  vbtCaptures,
   workoutExercises,
   workoutSets,
   workoutTemplates,
@@ -87,6 +92,35 @@ function workoutDateIso(w: WorkoutRow): string {
   return toIsoDate(new Date());
 }
 
+const VALID_VBT_PROFILES = new Set<string>(VBT_PROFILE_KEYS);
+
+function asVbtProfile(value: string | null | undefined): VbtProfile | null {
+  if (!value) return null;
+  return VALID_VBT_PROFILES.has(value) ? (value as VbtProfile) : null;
+}
+
+function normalizeVbtProfile(
+  value: VbtProfile | null | undefined,
+): VbtProfile | null {
+  if (value === undefined || value === null) return null;
+  if (!VALID_VBT_PROFILES.has(value)) {
+    throw new AppError(
+      "VALIDATION",
+      `Profilo VBT non valido: ammessi ${VBT_PROFILE_KEYS.join(", ")} o null`,
+      400,
+    );
+  }
+  return value;
+}
+
+/** Profilo movimento effettivo: l'override della variante vince sull'esercizio padre. */
+export function resolveEffectiveVbtProfile(
+  exerciseVbtProfile: VbtProfile | null,
+  variantVbtProfile: VbtProfile | null,
+): VbtProfile | null {
+  return variantVbtProfile ?? exerciseVbtProfile;
+}
+
 function toVariantDto(row: VariantRow): ExerciseVariantDto {
   return {
     id: row.id,
@@ -102,6 +136,7 @@ function toVariantDto(row: VariantRow): ExerciseVariantDto {
       row.rmProfileJson,
       null,
     ),
+    vbtProfile: asVbtProfile(row.vbtProfile),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -128,6 +163,7 @@ function toExerciseDto(
     defaultTargetRpe: row.defaultTargetRpe,
     loadIncrementKg: row.loadIncrementKg,
     restSeconds: row.restSeconds,
+    vbtProfile: asVbtProfile(row.vbtProfile),
     archived: row.archived,
     variants: variants.map(toVariantDto),
   };
@@ -143,7 +179,10 @@ function toTemplateDto(row: TemplateRow): WorkoutTemplateDto {
   };
 }
 
-function toSetDto(row: WorkoutSetRow): WorkoutSetDto {
+function toSetDto(
+  row: WorkoutSetRow,
+  vbt: VbtSetSummaryDto | null = null,
+): WorkoutSetDto {
   return {
     id: row.id,
     workoutExerciseId: row.workoutExerciseId,
@@ -153,6 +192,7 @@ function toSetDto(row: WorkoutSetRow): WorkoutSetDto {
     reps: row.reps,
     rpe: row.rpe ?? null,
     e1rmKg: row.e1rmKg ?? null,
+    vbt,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -297,6 +337,71 @@ export function createGymService(deps: GymServiceDeps = {}) {
     return { row: joined.workoutExercise, workout: joined.workout };
   }
 
+  function loadVbtSummariesForCaptures(
+    instanceId: string,
+    captureIds: string[],
+  ): Map<string, VbtSetSummaryDto> {
+    const out = new Map<string, VbtSetSummaryDto>();
+    const uniqueIds = Array.from(new Set(captureIds));
+    if (uniqueIds.length === 0) return out;
+
+    const captureRows = db
+      .select()
+      .from(vbtCaptures)
+      .where(
+        and(
+          eq(vbtCaptures.instanceId, instanceId),
+          inArray(vbtCaptures.id, uniqueIds),
+        ),
+      )
+      .all();
+    const captureById = new Map(captureRows.map((c) => [c.id, c]));
+    if (captureById.size === 0) return out;
+
+    const analysisRows = db
+      .select()
+      .from(vbtAnalyses)
+      .where(
+        and(
+          eq(vbtAnalyses.instanceId, instanceId),
+          inArray(vbtAnalyses.captureId, Array.from(captureById.keys())),
+        ),
+      )
+      .orderBy(desc(vbtAnalyses.createdAt), desc(sql`rowid`))
+      .all();
+
+    for (const analysis of analysisRows) {
+      if (out.has(analysis.captureId)) continue;
+      const capture = captureById.get(analysis.captureId);
+      if (!capture) continue;
+      const profile = asVbtProfile(capture.vbtProfile);
+      if (!profile) continue;
+      const parsed = parseJson<{
+        quality?: { rom_reliable?: boolean; rom_source?: string | null };
+      }>(analysis.analysisJson, {});
+      const romReliable = parsed.quality?.rom_reliable === true;
+      const romSource =
+        typeof parsed.quality?.rom_source === "string"
+          ? parsed.quality.rom_source
+          : null;
+      out.set(analysis.captureId, {
+        captureId: capture.id,
+        analysisId: analysis.id,
+        vbtProfile: profile,
+        systemReps: analysis.systemReps,
+        rpeBase: analysis.rpeBase ?? null,
+        rpePersonal: analysis.rpePersonal ?? null,
+        romAvgCm: romReliable ? (analysis.romAvgCm ?? null) : null,
+        romReliable,
+        romSource,
+        mcvAvgMs: analysis.mcvAvgMs ?? null,
+        vlPct: analysis.vlPct ?? null,
+      });
+    }
+
+    return out;
+  }
+
   function hydrateWorkouts(instanceId: string, workoutRows: WorkoutRow[]): WorkoutDto[] {
     if (workoutRows.length === 0) return [];
     const workoutIds = workoutRows.map((w) => w.id);
@@ -332,11 +437,22 @@ export function createGymService(deps: GymServiceDeps = {}) {
 
     const exMap = new Map(userExercises.map((e) => [e.id, e]));
     const varMap = new Map(userVariants.map((v) => [v.id, v]));
+    const vbtSummaries = loadVbtSummariesForCaptures(
+      instanceId,
+      setRows
+        .map((s) => s.vbtCaptureId)
+        .filter((id): id is string => id != null),
+    );
     const setsByWoEx = new Map<string, WorkoutSetDto[]>();
 
     for (const s of setRows) {
       const list = setsByWoEx.get(s.workoutExerciseId) ?? [];
-      list.push(toSetDto(s));
+      list.push(
+        toSetDto(
+          s,
+          s.vbtCaptureId ? (vbtSummaries.get(s.vbtCaptureId) ?? null) : null,
+        ),
+      );
       setsByWoEx.set(s.workoutExerciseId, list);
     }
 
@@ -356,6 +472,10 @@ export function createGymService(deps: GymServiceDeps = {}) {
         variantId: we.variantId,
         variantName: vr?.name ?? "Standard",
         leverageFactor: vr?.leverageFactor ?? 1.0,
+        vbtProfile: resolveEffectiveVbtProfile(
+          asVbtProfile(ex?.vbtProfile),
+          asVbtProfile(vr?.vbtProfile),
+        ),
         orderIndex: we.orderIndex,
         repMin: we.repMin,
         repMax: we.repMax,
@@ -594,6 +714,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const exerciseId = crypto.randomUUID();
     const variantId = crypto.randomUUID();
     const timestamp = now();
+    const vbtProfile = normalizeVbtProfile(input.vbtProfile);
 
     db.transaction((tx) => {
       tx.insert(exercises)
@@ -610,6 +731,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
           defaultTargetRpe: input.defaultTargetRpe ?? 8.0,
           loadIncrementKg: input.loadIncrementKg ?? 2.5,
           restSeconds: clampRestSeconds(input.restSeconds),
+          vbtProfile,
           archived: false,
         })
         .run();
@@ -665,6 +787,9 @@ export function createGymService(deps: GymServiceDeps = {}) {
     if (patch.restSeconds !== undefined) {
       updates.restSeconds = clampRestSeconds(patch.restSeconds);
     }
+    if (patch.vbtProfile !== undefined) {
+      updates.vbtProfile = normalizeVbtProfile(patch.vbtProfile);
+    }
     if (patch.archived !== undefined) updates.archived = patch.archived;
 
     if (Object.keys(updates).length > 0) {
@@ -685,6 +810,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
     const ex = requireOwnedExercise(instanceId, exerciseId);
     const variantId = crypto.randomUUID();
     const timestamp = now();
+    const vbtProfile = normalizeVbtProfile(input.vbtProfile);
 
     if (input.isDefault) {
       db.update(exerciseVariants)
@@ -712,6 +838,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         repTarget: input.repTarget ?? ex.defaultRepTarget,
         targetLoadKg: input.targetLoadKg ?? null,
         rmProfileJson: null,
+        vbtProfile,
         updatedAt: timestamp,
       })
       .returning()
@@ -1499,6 +1626,37 @@ export function createGymService(deps: GymServiceDeps = {}) {
         ? null
         : estimateE1RM(input.weightKg, input.reps, input.rpe ?? 10);
 
+    // Ticket 253: plumbing base di `vbtCaptureId` (la validazione completa su fase/esercizio
+    // arriva nel ticket 254).
+    const vbtCaptureId = input.vbtCaptureId ?? null;
+    if (vbtCaptureId !== null) {
+      const capture = db
+        .select({ id: vbtCaptures.id })
+        .from(vbtCaptures)
+        .where(
+          and(
+            eq(vbtCaptures.id, vbtCaptureId),
+            eq(vbtCaptures.instanceId, instanceId),
+          ),
+        )
+        .get();
+      if (!capture) {
+        throw new AppError("NOT_FOUND", "Cattura VBT non trovata", 404);
+      }
+      const alreadyLinked = db
+        .select({ id: workoutSets.id })
+        .from(workoutSets)
+        .where(eq(workoutSets.vbtCaptureId, vbtCaptureId))
+        .get();
+      if (alreadyLinked) {
+        throw new AppError(
+          "VALIDATION",
+          "Cattura VBT già collegata a un'altra serie",
+          409,
+        );
+      }
+    }
+
     const [inserted] = db
       .insert(workoutSets)
       .values({
@@ -1510,10 +1668,18 @@ export function createGymService(deps: GymServiceDeps = {}) {
         reps: input.reps,
         rpe: input.rpe ?? null,
         e1rmKg,
+        vbtCaptureId,
         createdAt: now(),
       })
       .returning()
       .all();
+
+    const vbtSummary =
+      inserted.vbtCaptureId !== null
+        ? (loadVbtSummariesForCaptures(instanceId, [inserted.vbtCaptureId]).get(
+            inserted.vbtCaptureId,
+          ) ?? null)
+        : null;
 
     const nextSetSuggestion =
       setType !== "warmup" && input.rpe != null
@@ -1529,7 +1695,7 @@ export function createGymService(deps: GymServiceDeps = {}) {
         : null;
 
     return {
-      set: toSetDto(inserted),
+      set: toSetDto(inserted, vbtSummary),
       workoutExerciseId: woEx.id,
       nextSetSuggestion,
     };

@@ -38,6 +38,7 @@ function makeExercise(overrides: Partial<ExerciseDto> = {}): ExerciseDto {
     defaultTargetRpe: 8,
     loadIncrementKg: 2.5,
     restSeconds: 90,
+    vbtProfile: null,
     archived: false,
     variants: [
       {
@@ -51,6 +52,7 @@ function makeExercise(overrides: Partial<ExerciseDto> = {}): ExerciseDto {
         repTarget: 8,
         targetLoadKg: null,
         rmProfile: null,
+        vbtProfile: null,
         updatedAt: "2026-12-09T10:00:00.000Z",
       },
     ],

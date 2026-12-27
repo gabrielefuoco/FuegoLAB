@@ -1,9 +1,15 @@
+import { VBT_PROFILE_KEYS } from "@fuegolab/shared/fitness";
 import { Type } from "typebox";
 
 /**
  * Schemi TypeBox delle rotte fitness (ticket 135: estratti dal monolite `server/index.ts`).
  * Sono condivisi fra i gruppi `profile`, `gym` e `diet`.
  */
+
+const VbtProfileSchema = Type.Union([
+  ...VBT_PROFILE_KEYS.map((key) => Type.Literal(key)),
+  Type.Null(),
+]);
 
 export const UpsertProfileSchema = Type.Object(
   {
@@ -60,6 +66,7 @@ export const CreateExerciseSchema = Type.Object(
     defaultRepTarget: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
     defaultTargetRpe: Type.Optional(Type.Number({ minimum: 5, maximum: 10 })),
     loadIncrementKg: Type.Optional(Type.Number({ minimum: 0.25, maximum: 25 })),
+    vbtProfile: Type.Optional(VbtProfileSchema),
     defaultVariantName: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
@@ -76,6 +83,7 @@ export const UpdateExerciseSchema = Type.Object(
     defaultRepTarget: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
     defaultTargetRpe: Type.Optional(Type.Number({ minimum: 5, maximum: 10 })),
     loadIncrementKg: Type.Optional(Type.Number({ minimum: 0.25, maximum: 25 })),
+    vbtProfile: Type.Optional(VbtProfileSchema),
     archived: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
@@ -98,6 +106,7 @@ export const CreateVariantSchema = Type.Object(
     targetLoadKg: Type.Optional(
       Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
     ),
+    vbtProfile: Type.Optional(VbtProfileSchema),
   },
   { additionalProperties: false },
 );
@@ -166,6 +175,7 @@ export const LogSetSchema = Type.Object(
     rpe: Type.Optional(
       Type.Union([Type.Number({ minimum: 5, maximum: 10 }), Type.Null()]),
     ),
+    vbtCaptureId: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
 );

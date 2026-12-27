@@ -16,6 +16,7 @@ export const fitnessCapabilities: PluginCapabilities = {
     "body_",
     "exercise",
     "workout",
+    "vbt_",
     "food",
     "recipe",
     "nutrition_",

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -101,6 +102,8 @@ export const exercises = sqliteTable(
     loadIncrementKg: real("load_increment_kg").notNull().default(2.5),
     /** Secondi di recupero tra le serie (ticket 233): default 90, copiato nella sessione. */
     restSeconds: integer("rest_seconds").notNull().default(90),
+    /** Profilo movimento VBT esplicito (ticket 253); NULL = non misurabile. */
+    vbtProfile: text("vbt_profile"),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
@@ -131,6 +134,8 @@ export const exerciseVariants = sqliteTable(
     repTarget: integer("rep_target"),
     targetLoadKg: real("target_load_kg"),
     rmProfileJson: text("rm_profile_json"),
+    /** Override facoltativo del profilo VBT dell'esercizio padre (ticket 253). */
+    vbtProfile: text("vbt_profile"),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [
@@ -220,6 +225,95 @@ export const workoutExercises = sqliteTable(
   (t) => [
     index("idx_wo_ex_workout").on(t.workoutId, t.orderIndex),
     index("idx_wo_ex_instance").on(t.instanceId, t.workoutId),
+    // Ticket 253: chiave del padre per la FK composita di `vbt_captures`.
+    uniqueIndex("uq_workout_exercises_id_instance").on(t.id, t.instanceId),
+  ],
+);
+
+export const vbtCaptures = sqliteTable(
+  "vbt_captures",
+  {
+    id: text("id").primaryKey(),
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    // FK composite `(id, instance_id)` definite nel DDL della migration 0031:
+    // Drizzle non sa esprimere FK composite in sqlite-core.
+    workoutId: text("workout_id")
+      .notNull()
+      .references(() => workouts.id, { onDelete: "cascade" }),
+    workoutExerciseId: text("workout_exercise_id")
+      .notNull()
+      .references(() => workoutExercises.id, { onDelete: "cascade" }),
+    exerciseId: text("exercise_id")
+      .notNull()
+      .references(() => exercises.id),
+    variantId: text("variant_id").references(() => exerciseVariants.id),
+    vbtProfile: text("vbt_profile").notNull(),
+    heightCm: real("height_cm"),
+    loadKg: real("load_kg"),
+    bridgeSessionId: text("bridge_session_id"),
+    phase: text("phase", {
+      enum: [
+        "connecting",
+        "ready",
+        "live",
+        "closing",
+        "analyzing",
+        "result",
+        "error",
+        "cancelled",
+      ],
+    })
+      .notNull()
+      .default("connecting"),
+    csvPath: text("csv_path"),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    endedAt: integer("ended_at", { mode: "timestamp_ms" }),
+    error: text("error"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("uq_vbt_captures_id_instance").on(t.id, t.instanceId),
+    uniqueIndex("uq_vbt_captures_bridge_session_id")
+      .on(t.bridgeSessionId)
+      .where(sql`${t.bridgeSessionId} IS NOT NULL`),
+    index("idx_vbt_captures_instance_workout").on(
+      t.instanceId,
+      t.workoutId,
+      t.createdAt,
+    ),
+    index("idx_vbt_captures_workout_ex").on(t.workoutExerciseId),
+  ],
+);
+
+export const vbtAnalyses = sqliteTable(
+  "vbt_analyses",
+  {
+    id: text("id").primaryKey(),
+    // FK composita `(capture_id, instance_id) -> vbt_captures(id, instance_id)` + trigger
+    // `trg_vbt_analyses_immutable` vivono nel DDL della migration 0031.
+    captureId: text("capture_id")
+      .notNull()
+      .references(() => vbtCaptures.id, { onDelete: "cascade" }),
+    instanceId: text("instance_id")
+      .notNull()
+      .references(() => instances.id, { onDelete: "cascade" }),
+    source: text("source", { enum: ["capture", "reanalyze"] }).notNull(),
+    paramsJson: text("params_json").notNull(),
+    analysisJson: text("analysis_json").notNull(),
+    systemReps: integer("system_reps").notNull(),
+    rpeBase: real("rpe_base"),
+    rpePersonal: real("rpe_personal"),
+    romAvgCm: real("rom_avg_cm"),
+    mcvAvgMs: real("mcv_avg_ms"),
+    vlPct: real("vl_pct"),
+    notesJson: text("notes_json").notNull().default("[]"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [
+    index("idx_vbt_analyses_capture_created").on(t.captureId, t.createdAt),
+    index("idx_vbt_analyses_instance").on(t.instanceId),
   ],
 );
 
@@ -240,9 +334,18 @@ export const workoutSets = sqliteTable(
     reps: integer("reps").notNull(),
     rpe: real("rpe"),
     e1rmKg: real("e1rm_kg"),
+    /** Collegamento opzionale e univoco alla cattura VBT (ticket 253). */
+    vbtCaptureId: text("vbt_capture_id").references(() => vbtCaptures.id, {
+      onDelete: "set null",
+    }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
-  (t) => [index("idx_sets_wo_ex").on(t.workoutExerciseId, t.setNumber)],
+  (t) => [
+    index("idx_sets_wo_ex").on(t.workoutExerciseId, t.setNumber),
+    uniqueIndex("uq_workout_sets_vbt_capture")
+      .on(t.vbtCaptureId)
+      .where(sql`${t.vbtCaptureId} IS NOT NULL`),
+  ],
 );
 
 // ============================================================================
@@ -394,6 +497,8 @@ export const fitnessSchema = {
   workouts,
   workoutExercises,
   workoutSets,
+  vbtCaptures,
+  vbtAnalyses,
   foods,
   foodPreferences,
   recipes,

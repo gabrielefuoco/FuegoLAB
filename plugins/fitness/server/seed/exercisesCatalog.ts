@@ -1,8 +1,9 @@
 import {
   FITNESS_MUSCLE_GROUPS,
   type FitnessMuscleGroup,
+  type VbtProfile,
 } from "@fuegolab/shared/fitness";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db as defaultDb, useLegacyDefaultDb } from "@core/db/client";
 import { instances } from "@core/db/schema";
 import { exerciseVariants, exercises } from "../schema";
@@ -36,6 +37,46 @@ export interface ExerciseSeedSummary {
 }
 
 export const MUSCLE_GROUPS = FITNESS_MUSCLE_GROUPS;
+
+/**
+ * Mappatura esplicita slug di catalogo → profilo VBT supportato da `airpods-vbt` (ticket 253).
+ * Unica tabella TypeScript: riusata per il seed delle nuove istanze, il backfill e i test.
+ * Gli esercizi fuori mappa (e tutti i custom) restano `null`: niente fuzzy matching.
+ */
+export const CATALOG_VBT_PROFILES: Readonly<Record<string, VbtProfile>> = {
+  // overhead_press
+  "military-press-bilanciere": "overhead_press",
+  "lento-avanti-manubri": "overhead_press",
+  // chest_press
+  "chest-press-macchina": "chest_press",
+  "panca-piana-bilanciere": "chest_press",
+  "panca-inclinata-bilanciere": "chest_press",
+  "panca-piana-manubri": "chest_press",
+  "panca-inclinata-manubri": "chest_press",
+  // curl
+  "curl-bilanciere": "curl",
+  "curl-bilanciere-ez": "curl",
+  "curl-alternato-manubri": "curl",
+  "hammer-curl-manubri": "curl",
+  "curl-ai-cavi-bassi": "curl",
+  // lateral_raise
+  "alzate-laterali-manubri": "lateral_raise",
+  "alzate-laterali-ai-cavi": "lateral_raise",
+  // pushdown
+  "pushdown-ai-cavi-corda": "pushdown",
+  "pushdown-ai-cavi-barra": "pushdown",
+  // row
+  "rematore-bilanciere": "row",
+  "rematore-manubrio-singolo": "row",
+  "pulley-basso": "row",
+  "t-bar-row": "row",
+};
+
+export function vbtProfileForCatalogSlug(slug: string): VbtProfile | null {
+  return Object.prototype.hasOwnProperty.call(CATALOG_VBT_PROFILES, slug)
+    ? CATALOG_VBT_PROFILES[slug]!
+    : null;
+}
 
 /**
  * Recupero di default del catalogo (ticket 233): i fondamentali col bilanciere 2:30, gli
@@ -727,6 +768,7 @@ export function seedExercisesForInstance(
           defaultTargetRpe: item.defaultTargetRpe,
           loadIncrementKg: item.loadIncrementKg,
           restSeconds: restSecondsForCatalogItem(item),
+          vbtProfile: vbtProfileForCatalogSlug(item.slug),
           archived: false,
         })
         .run();
@@ -760,6 +802,47 @@ export function seedExercisesForInstance(
     inserted,
     skipped,
   };
+}
+
+/**
+ * Backfill idempotente del profilo VBT sugli esercizi di catalogo (`cat:<instanceId>:<slug>`)
+ * già presenti nel DB. Non tocca esercizi custom (anche omonimi) né profili già impostati.
+ * Riusa la stessa `CATALOG_VBT_PROFILES` usata dal seed delle nuove istanze.
+ */
+export function backfillCatalogVbtProfiles(
+  db: FitnessDatabase = defaultDb,
+  instanceId?: string,
+): number {
+  const targetInstances = instanceId
+    ? [instanceId]
+    : db
+        .select({ id: instances.id })
+        .from(instances)
+        .where(eq(instances.appId, "fitness"))
+        .all()
+        .map((row) => row.id);
+
+  let updated = 0;
+  db.transaction((tx) => {
+    for (const instId of targetInstances) {
+      for (const [slug, profile] of Object.entries(CATALOG_VBT_PROFILES)) {
+        const res = tx
+          .update(exercises)
+          .set({ vbtProfile: profile })
+          .where(
+            and(
+              eq(exercises.instanceId, instId),
+              eq(exercises.id, catalogExerciseId(instId, slug)),
+              isNull(exercises.vbtProfile),
+            ),
+          )
+          .returning({ id: exercises.id })
+          .all();
+        updated += res.length;
+      }
+    }
+  });
+  return updated;
 }
 
 /**

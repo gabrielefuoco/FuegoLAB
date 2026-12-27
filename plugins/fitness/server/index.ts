@@ -226,17 +226,22 @@ export {
   type FitnessServiceDeps,
 } from "./fitnessService";
 export {
+  backfillCatalogVbtProfiles,
+  CATALOG_VBT_PROFILES,
   ensureExercisesSeeded,
   FITNESS_EXERCISES_CATALOG,
   MUSCLE_GROUPS,
   seedExercisesForAllUsers,
+  seedExercisesForInstance,
   seedExercisesForUser,
+  vbtProfileForCatalogSlug,
   type CatalogExerciseSeed,
   type ExerciseSeedSummary,
 } from "./seed/exercisesCatalog";
 export {
   createGymService,
   gymService,
+  resolveEffectiveVbtProfile,
   type FitnessDatabase,
   type GymService,
   type GymServiceDeps,
