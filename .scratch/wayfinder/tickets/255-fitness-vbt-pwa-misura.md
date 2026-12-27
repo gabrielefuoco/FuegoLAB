@@ -3,7 +3,7 @@ id: 255
 title: "Fitness VBT: schermata Misura B in Allenamento (countdown VAI, live, referto, correzione)"
 label: wayfinder:task
 status: open
-assignee: null
+assignee: agy
 blocked_by: [242, 254]
 milestone: M20
 created: 2026-12-27
