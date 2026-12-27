@@ -79,14 +79,17 @@ async function openProfileSheet(container: HTMLElement): Promise<HTMLElement> {
   return dialog;
 }
 
-async function openRowMenu(
+async function openCatalogMenu(
   container: HTMLElement,
-  rowName: string,
+  name: string,
+  kind: "row" | "catalog" = "row",
 ): Promise<HTMLElement> {
-  const trigger = container.querySelector(
-    `button[aria-label='Azioni riga "${rowName}"']`,
-  ) as HTMLButtonElement | null;
-  if (!trigger) throw new Error(`Trigger menu ⋯ non trovato per "${rowName}"`);
+  const aria =
+    kind === "row" ? `Azioni riga "${name}"` : `Azioni catalogo "${name}"`;
+  const trigger = [...container.querySelectorAll("button")].find(
+    (btn) => btn.getAttribute("aria-label") === aria,
+  ) as HTMLButtonElement | undefined;
+  if (!trigger) throw new Error(`Trigger menu ⋯ non trovato per "${name}"`);
   act(() => {
     trigger.focus();
     trigger.dispatchEvent(
@@ -95,8 +98,15 @@ async function openRowMenu(
   });
   await flush(40);
   const menu = document.body.querySelector('[role="menu"]') as HTMLElement | null;
-  if (!menu) throw new Error(`Menu ⋯ non aperto per "${rowName}"`);
+  if (!menu) throw new Error(`Menu ⋯ non aperto per "${name}"`);
   return menu;
+}
+
+async function openRowMenu(
+  container: HTMLElement,
+  rowName: string,
+): Promise<HTMLElement> {
+  return openCatalogMenu(container, rowName, "row");
 }
 
 function clickMenuItem(menu: HTMLElement, label: string) {
@@ -762,15 +772,24 @@ describe("FilmPanelView", () => {
     expect(container.textContent).not.toContain("Installa in Stremio");
     expect(container.textContent).toContain("2 nuovi segnali");
 
-    // Righe attive ordinate con poster (solo titolo, niente anno) e fallback errore riga.
+    // Righe attive ordinate con poster (solo titolo, niente anno/switch/tipo/diagnosi).
     // La riga senza catalog_id non fa parte del manifest Stremio e resta fuori dalla Home.
+    const homeHeading = [...container.querySelectorAll("h3")].find((el) =>
+      el.textContent?.includes("Cataloghi attivi"),
+    );
+    expect(homeHeading?.className).toContain("text-title");
     const rowNodes = [...container.querySelectorAll("[data-row-id]")];
     expect(rowNodes.map((n) => n.getAttribute("data-row-id"))).toEqual([
       "r_1",
       "r_2",
     ]);
-    const posterImg = container.querySelector('img[alt="Matrix"]') as HTMLImageElement | null;
+    const posterBtn = container.querySelector(
+      'button[data-card-id="tt0133093"]',
+    ) as HTMLButtonElement | null;
+    expect(posterBtn?.textContent).toContain("Matrix");
+    const posterImg = posterBtn?.querySelector("img") as HTMLImageElement | null;
     expect(posterImg?.getAttribute("src")).toBe("https://yaca.test/posters/matrix.jpg");
+    expect(container.querySelectorAll('button[role="switch"]').length).toBe(0);
     expect(container.textContent).not.toContain("1999");
     expect(container.textContent).not.toContain("Accesa");
     expect(container.textContent).not.toContain("Spenta");
@@ -1119,12 +1138,10 @@ describe("FilmPanelView", () => {
       expect(compileCount).toBe(1);
       expect(container.textContent).toContain("Compilazione completata");
 
-      // 3) Toggle spegne r_1 via /api/film/esplora/attiva (sparisce da Home e resta disponibile in Esplora)
-      const toggleBtn = container.querySelector(
-        '[data-row-id="r_1"] button[role="switch"]',
-      ) as HTMLButtonElement;
-      expect(toggleBtn.getAttribute("aria-checked")).toBe("true");
-      act(() => toggleBtn.click());
+      // 3) Menu ⋯ → Disattiva spegne r_1 via /api/film/esplora/attiva (nessuno switch in Home)
+      expect(container.querySelectorAll('button[role="switch"]').length).toBe(0);
+      const deactivateMenu = await openRowMenu(container, "Sci-fi");
+      clickMenuItem(deactivateMenu, "Disattiva");
       await flush(60);
       expect(toggleCalls).toEqual([{ id: "yaca_r_1_movie", attivo: false }]);
       expect(container.querySelector('[data-row-id="r_1"]')).toBeNull();
@@ -1684,15 +1701,20 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(panel.querySelector('[data-testid="film-explore-group-empty"]')).not.toBeNull();
     expect(panel.textContent).toContain("Nessun catalogo in Watchlist");
 
-    // Passando a Tutti mostra Classici con descrizione, senza frecce di riordino
+    // Passando a Tutti mostra Classici senza descrizione/tipo/switch/menu/riordino, con "+ Attiva"
     act(() => findGroupTab(container, "Tutti").click());
     await flush(40);
     const inactiveCard = panel.querySelector('[data-explore-id="yaca_preset_classici"]')!;
     expect(inactiveCard.textContent).toContain("Classici");
-    expect(inactiveCard.textContent).toContain("Film senza tempo per tutta la famiglia");
-    expect(inactiveCard.textContent).toContain("film");
-    expect(inactiveCard.querySelector('button[aria-label*="in su"]')).toBeNull();
-    expect(inactiveCard.querySelector('button[aria-label*="in giù"]')).toBeNull();
+    expect(inactiveCard.textContent).not.toContain("Film senza tempo per tutta la famiglia");
+    expect(inactiveCard.textContent).not.toContain("film");
+    expect(inactiveCard.querySelector('button[role="switch"]')).toBeNull();
+    expect(inactiveCard.querySelector('button[aria-haspopup="menu"]')).toBeNull();
+    expect(
+      inactiveCard.querySelector('button[aria-label=\'Attiva catalogo "Classici"\']'),
+    ).not.toBeNull();
+    expect(inactiveCard.textContent).not.toContain("Mostra anteprima");
+    expect(inactiveCard.textContent).not.toContain("Nascondi anteprima");
   });
 
   test("ricerca (nome, id e descrizione) e filtro tipo senza filtro «Solo attivi»", async () => {
@@ -1924,11 +1946,12 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(container.querySelector('[data-explore-id="yaca_preset_noir"]')).not.toBeNull();
     expect(container.querySelector('[data-explore-id="wl_movie"]')).toBeNull();
 
-    // Attiva Noir → sparisce da Esplora
-    const noirToggle = container.querySelector(
-      'button[role="switch"][aria-label*="Noir"]',
+    // Attiva Noir via "+ Attiva" → sparisce da Esplora
+    expect(container.querySelectorAll('button[role="switch"]').length).toBe(0);
+    const noirActivate = container.querySelector(
+      'button[aria-label=\'Attiva catalogo "Noir"\']',
     ) as HTMLButtonElement;
-    act(() => noirToggle.click());
+    act(() => noirActivate.click());
     await flush(60);
 
     expect(toggleCalls).toEqual([{ id: "yaca_preset_noir", attivo: true }]);
@@ -1980,10 +2003,11 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     expect(container.textContent).toContain("Compilazione completata");
   });
 
-  test("anteprima poster parte in automatico, limita a 8, usa cache e isola gli errori", async () => {
+  test("anteprima poster parte in automatico, limita a 12, usa cache e isola gli errori con retry", async () => {
     installAutoIntersectionObserver();
     const previewCalls: Array<{ id: string; type: string }> = [];
-    const tenCards = Array.from({ length: 10 }, (_, idx) => ({
+    let errAttempts = 0;
+    const fourteenCards = Array.from({ length: 14 }, (_, idx) => ({
       id: `tmdb:movie:${idx + 1}`,
       titolo: idx === 0 ? "Akira" : `Titolo ${idx + 1}`,
       anno: "1988",
@@ -2060,9 +2084,9 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
                   id: "wl_anime",
                   name: "Watchlist Anime",
                   type: "movie",
-                  cards: tenCards,
-                  diagnosi: { candidati: 12, entrati: 10, tagliati: {} },
-                  total: 10,
+                  cards: fourteenCards,
+                  diagnosi: { candidati: 16, entrati: 14, tagliati: {} },
+                  total: 14,
                 });
               }
               if (payload.id === "wl_series") {
@@ -2080,10 +2104,29 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
                 });
               }
               if (payload.id === "yaca_preset_err") {
-                return json(
-                  { code: "motore_giu", message: "Motore anteprima non raggiungibile." },
-                  503,
-                );
+                errAttempts += 1;
+                if (errAttempts === 1) {
+                  return json(
+                    { code: "motore_giu", message: "Motore anteprima non raggiungibile." },
+                    503,
+                  );
+                }
+                return json({
+                  id: "yaca_preset_err",
+                  name: "Catalogo recuperato",
+                  type: "movie",
+                  cards: [
+                    {
+                      id: "tmdb:movie:99",
+                      titolo: "Recuperato",
+                      anno: "2024",
+                      poster: null,
+                      type: "movie",
+                    },
+                  ],
+                  diagnosi: { candidati: 1, entrati: 1, tagliati: {} },
+                  total: 1,
+                });
               }
               return json({
                 id: payload.id,
@@ -2114,32 +2157,34 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
       { id: "yaca_preset_err", type: "movie" },
     ]);
 
-    // Watchlist anime mostra massimo 8 poster anche se il server ne restituisce 10
+    // Watchlist anime mostra massimo 12 poster anche se il server ne restituisce 14, niente anno né toggle anteprima
     const animeCard = container.querySelector('[data-explore-id="wl_anime"]') as HTMLElement;
-    expect(animeCard.querySelector('img[alt="Akira"]')?.getAttribute("src")).toBe(
+    const akiraBtn = animeCard.querySelector('button[data-card-id="tmdb:movie:1"]') as HTMLElement;
+    expect(akiraBtn.textContent).toContain("Akira");
+    expect(akiraBtn.querySelector("img")?.getAttribute("src")).toBe(
       "https://yaca.test/posters/1.jpg",
     );
-    expect(animeCard.querySelectorAll("img").length).toBe(8);
+    expect(animeCard.querySelectorAll("img").length).toBe(12);
+    expect(animeCard.textContent).not.toContain("1988");
+    expect(animeCard.textContent).not.toContain("Nascondi anteprima");
+    expect(animeCard.textContent).not.toContain("Mostra anteprima");
+    expect(animeCard.textContent).not.toContain("Diagnosi");
 
-    // Toggle chiude e riapre senza ricaricare
-    act(() => findButton(animeCard, "Nascondi anteprima")!.click());
-    await flush(20);
-    expect(animeCard.querySelector('[data-testid="film-explore-preview"]')).toBeNull();
-    act(() => findButton(animeCard, "Mostra anteprima")!.click());
-    await flush(40);
-    expect(animeCard.querySelectorAll("img").length).toBe(8);
-    expect(previewCalls.filter((c) => c.id === "wl_anime").length).toBe(1);
-
-    // Vuoto con diagnosi
+    // Vuoto senza diagnosi tecnica
     const seriesCard = container.querySelector('[data-explore-id="wl_series"]') as HTMLElement;
     expect(seriesCard.textContent).toContain("Nessun titolo trovato");
-    expect(seriesCard.textContent).toContain("10 candidati · 0 entrati");
-    expect(seriesCard.textContent).toContain("Solo ITA: 6");
-    expect(seriesCard.textContent).toContain("Già visto: 4");
+    expect(seriesCard.textContent).not.toContain("10 candidati · 0 entrati");
+    expect(seriesCard.textContent).not.toContain("Solo ITA: 6");
+    expect(seriesCard.textContent).not.toContain("Già visto: 4");
 
-    // Errore in una voce non rompe le altre
+    // Errore in una voce non rompe le altre; Riprova ricarica solo quella voce
     const errCard = container.querySelector('[data-explore-id="yaca_preset_err"]') as HTMLElement;
     expect(errCard.textContent).toContain("Motore anteprima non raggiungibile.");
+    const retryBtn = findButton(errCard, "Riprova")!;
+    act(() => retryBtn.click());
+    await flush(60);
+    expect(errCard.textContent).toContain("Recuperato");
+    expect(errCard.querySelector('[data-card-id="tmdb:movie:99"]')?.textContent).toContain("R");
 
     // Cache per id sopravvive al cambio tab
     const callsBeforeSwitch = previewCalls.filter((c) => c.id === "wl_anime").length;
@@ -2200,10 +2245,10 @@ describe("FilmPanelView — Esplora (ticket 09)", () => {
     openEsplora(container);
     await flush(60);
 
-    const noirToggle = container.querySelector(
-      'button[role="switch"][aria-label*="Noir"]',
+    const noirActivate = container.querySelector(
+      'button[aria-label=\'Attiva catalogo "Noir"\']',
     ) as HTMLButtonElement;
-    act(() => noirToggle.click());
+    act(() => noirActivate.click());
     await flush(80);
 
     expect(container.textContent).toContain("Catalogo non ammesso nel profilo.");
@@ -3298,8 +3343,8 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     );
     await flush(60);
 
-    // Home v9 mostra solo i cataloghi attivi: le righe spente restano fuori dalla Home.
-    expect(container.querySelector('img[alt="Matrix"]')).not.toBeNull();
+    // Home v12 mostra solo i cataloghi attivi: le righe spente restano fuori dalla Home.
+    expect(container.querySelector('button[data-card-id="tt0133093"] img')).not.toBeNull();
     expect(container.textContent).not.toContain("Noir spenta");
     expect(container.textContent).not.toContain("Western spenta");
     expect(container.textContent).not.toContain("Catalogo sconosciuto");
@@ -3570,7 +3615,9 @@ describe("FilmPanelView — Home attivi & Esplora non attivi (v9)", () => {
 
       // Anteprima poster lazy caricata per i cataloghi non-riga (incluso A24), non per la riga idratata
       expect(container.textContent).toContain("Past Lives");
-      expect(container.textContent).toContain("Cinema indipendente A24");
+      expect(container.textContent).not.toContain("Cinema indipendente A24");
+      expect(container.textContent).not.toContain("Preset");
+      expect(container.textContent).not.toContain("Grafo");
       expect(container.textContent).toContain("Matrix");
       expect(previewCalls.map((c) => c.id).sort()).toEqual([
         "creazione_weekend",
@@ -3791,12 +3838,10 @@ describe("FilmPanelView — Home attivi & Esplora non attivi (v9)", () => {
     );
     await flush(80);
 
-    // 1) Spegne la riga motore da Home via /api/film/esplora/attiva (NON riga.stato)
+    // 1) Disattiva la riga motore da Home via menu ⋯ → «Disattiva» (/api/film/esplora/attiva, NON riga.stato)
     const beforeExplore = exploreGetCount;
-    const rowSwitch = container.querySelector(
-      '[data-catalog-id="yaca_r_1_movie"] button[role="switch"]',
-    ) as HTMLButtonElement;
-    act(() => rowSwitch.click());
+    const rowDeactivateMenu = await openRowMenu(container, "Sci-fi");
+    clickMenuItem(rowDeactivateMenu, "Disattiva");
     await flush(60);
 
     expect(toggleCalls).toEqual([{ id: "yaca_r_1_movie", attivo: false }]);
@@ -3804,11 +3849,11 @@ describe("FilmPanelView — Home attivi & Esplora non attivi (v9)", () => {
     expect(container.querySelector('[data-catalog-id="yaca_r_1_movie"]')).toBeNull();
     expect(exploreGetCount > beforeExplore).toBe(true);
 
-    // 2) Spegne il preset A24 da Home -> Home mostra empty state con CTA «Vai a Esplora»
-    const a24Switch = container.querySelector(
-      '[data-catalog-id="yaca_preset_a24"] button[role="switch"]',
-    ) as HTMLButtonElement;
-    act(() => a24Switch.click());
+    // 2) Disattiva il preset A24 da Home -> Home mostra empty state con CTA «Vai a Esplora»
+    const a24Menu = await openCatalogMenu(container, "A24", "catalog");
+    expect(a24Menu.textContent).not.toContain("Rinomina");
+    expect(a24Menu.textContent).not.toContain("Nascondi");
+    clickMenuItem(a24Menu, "Disattiva");
     await flush(60);
 
     expect(toggleCalls).toEqual([
@@ -3823,9 +3868,9 @@ describe("FilmPanelView — Home attivi & Esplora non attivi (v9)", () => {
     await flush(60);
     expect(container.querySelector('[data-explore-id="yaca_r_1_movie"]')).not.toBeNull();
 
-    // Riattiva la riga da Esplora -> torna in Home
+    // Riattiva la riga da Esplora via "+ Attiva" -> torna in Home
     const reactivateRow = container.querySelector(
-      '[data-explore-id="yaca_r_1_movie"] button[role="switch"]',
+      '[data-explore-id="yaca_r_1_movie"] button[aria-label=\'Attiva catalogo "Sci-fi"\']',
     ) as HTMLButtonElement;
     act(() => reactivateRow.click());
     await flush(60);
@@ -3975,5 +4020,396 @@ describe("FilmPanelView — InstallCard stato YACA v6", () => {
     );
     expect(updateCalls).toBe(1);
     await waitFor(() => card.textContent?.includes("Aggiornato") ?? false);
+  });
+});
+
+describe("FilmPanelView — Esplora pillole categorie (ticket 04)", () => {
+  const originalIntersectionObserver = globalThis.IntersectionObserver;
+
+  function installAutoIntersectionObserver() {
+    globalThis.IntersectionObserver = class AutoIO {
+      constructor(private cb: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  }
+
+  afterEach(() => {
+    globalThis.IntersectionObserver = originalIntersectionObserver;
+  });
+
+  function mockBaseFetch(opts: {
+    getExplore: () => unknown;
+    onToggle?: (body: { id: string; attivo: boolean }) => Response;
+  }) {
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      if (url.startsWith("/api/film/status?")) {
+        return json({
+          connected: true,
+          status: "ok",
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+          baseUrl: "https://yaca.test",
+        });
+      }
+      if (url.startsWith("/api/film/profili?")) {
+        return json({
+          profiles: [{ id: "p1", name: "Principale", tipo: "generale", attivo: true }],
+          activeProfileId: "p1",
+        });
+      }
+      if (url.startsWith("/api/film/state?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profilo: { id: "p1", nome: "Principale", tipo: "generale", attivo: true },
+          semi: { totale: 2, loved: 1, liked: 1, watched: 0, libreria: 0 },
+          righe: [],
+          cura: { versione: 1, operazioni: 0, aggiornataIl: null },
+          compilata: { il: "2026-12-26T08:00:00.000Z", durataMs: 400, esito: "ok" },
+          segnaliDopo: 0,
+        });
+      }
+      if (url.startsWith("/api/film/rows?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          righe: [],
+          totaleRighe: 0,
+          troncato: false,
+        });
+      }
+      if (url.startsWith("/api/film/cure?")) {
+        return json({
+          versioni: { artefatto: "a1", ricetta: "r1" },
+          profileId: "p1",
+          versione: 1,
+          operazioni: [],
+          aggiornataIl: null,
+        });
+      }
+      if (url.startsWith("/api/film/esplora/attiva?")) {
+        return opts.onToggle
+          ? opts.onToggle(body as { id: string; attivo: boolean })
+          : json({}, 500);
+      }
+      if (url.startsWith("/api/film/esplora?")) {
+        return json(opts.getExplore());
+      }
+      if (url.startsWith("/api/film/anteprima?")) {
+        return json({
+          id: (body as { id: string }).id,
+          name: "Anteprima",
+          type: (body as { type: string }).type,
+          cards: [],
+          diagnosi: { candidati: 0, entrati: 0, tagliati: {} },
+          total: 0,
+        });
+      }
+      return json({}, 404);
+    }) as unknown as typeof fetch;
+  }
+
+  test("ordine pillole YACA, split Film/Serie anime, conteggi, filtro, reset e fallback a Tutti", async () => {
+    installAutoIntersectionObserver();
+    let activeIds: string[] = [];
+
+    const allTuttiEntries = [
+      {
+        id: "cat_libri",
+        nome: "Dal romanzo allo schermo",
+        tipo: "film" as const,
+        media: "movie" as const,
+        stremioType: "movie" as const,
+        fonte: "preset" as const,
+        categoria: "📚 Tratti da Libri",
+      },
+      {
+        id: "cat_classici",
+        nome: "Classici senza tempo",
+        tipo: "film" as const,
+        media: "movie" as const,
+        stremioType: "movie" as const,
+        fonte: "preset" as const,
+        categoria: "🕰️ Classici Eterni",
+      },
+      {
+        id: "cat_top",
+        nome: "Top della settimana",
+        tipo: "film" as const,
+        media: "movie" as const,
+        stremioType: "movie" as const,
+        fonte: "preset" as const,
+        categoria: "🔥 Top & Trend",
+      },
+      {
+        id: "cat_anime_movie",
+        nome: "Capolavori anime",
+        tipo: "anime" as const,
+        media: null,
+        stremioType: "anime" as const,
+        fonte: "preset" as const,
+        categoria: "🏮 Solo Anime",
+      },
+      {
+        id: "cat_anime_series",
+        nome: "Shonen cult",
+        tipo: "anime" as const,
+        media: "series" as const,
+        stremioType: "anime" as const,
+        fonte: "preset" as const,
+        categoria: "🏮 Solo Anime",
+      },
+      {
+        id: "cat_unknown",
+        nome: "Extra ignoto",
+        tipo: "film" as const,
+        media: "movie" as const,
+        stremioType: "movie" as const,
+        fonte: "preset" as const,
+        categoria: "✨ Categoria Sconosciuta",
+      },
+    ];
+
+    mockBaseFetch({
+      getExplore: () => ({
+        profiloId: "p1",
+        tipo: "generale",
+        configVersion: "v1",
+        attivi: activeIds,
+        gruppi: {
+          suggerimenti: [
+            {
+              id: "sug_1",
+              nome: "Suggerimento 1",
+              tipo: "film",
+              media: "movie",
+              stremioType: "movie",
+              fonte: "grafo",
+              attivo: false,
+              ordine: null,
+            },
+          ],
+          watchlist: [],
+          creazioni: [],
+          tutti: allTuttiEntries.map((entry) => ({
+            ...entry,
+            attivo: activeIds.includes(entry.id),
+            ordine: activeIds.includes(entry.id) ? activeIds.indexOf(entry.id) : null,
+          })),
+        },
+      }),
+      onToggle: (payload) => {
+        activeIds = payload.attivo
+          ? [...activeIds, payload.id]
+          : activeIds.filter((id) => id !== payload.id);
+        return json({
+          profiloId: "p1",
+          tipo: "generale",
+          id: payload.id,
+          attivo: payload.attivo,
+          attivi: activeIds,
+          configVersion: "v2",
+          manifestChanged: true,
+        });
+      },
+    });
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Esplora"),
+    ) as HTMLButtonElement;
+    act(() => esploraTab.click());
+    await flush(60);
+
+    const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+
+    // Su Suggerimenti NON ci sono pillole categorie
+    expect(panel.querySelector('[data-testid="film-explore-category-pills"]')).toBeNull();
+
+    // Passa a Tutti
+    const tuttiTab = [...panel.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Tutti"),
+    ) as HTMLButtonElement;
+    act(() => tuttiTab.click());
+    await flush(40);
+
+    const pillRow = panel.querySelector('[data-testid="film-explore-category-pills"]') as HTMLElement;
+    expect(pillRow).not.toBeNull();
+    expect(pillRow.getAttribute("role")).toBe("group");
+    expect(pillRow.getAttribute("aria-label")).toBe("Categorie cataloghi");
+
+    const pills = [...pillRow.querySelectorAll("button[data-pill]")];
+    expect(pills.map((p) => p.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Tutti6",
+      "🔥 Top & Trend1",
+      "Film anime1",
+      "Serie anime1",
+      "🕰️ Classici Eterni1",
+      "📚 Tratti da Libri1",
+    ]);
+    expect(pillRow.textContent).not.toContain("Suggerimenti");
+    expect(pillRow.textContent).not.toContain("Watchlist");
+    expect(pillRow.textContent).not.toContain("Creazioni");
+    expect(pillRow.textContent).not.toContain("Categoria Sconosciuta");
+
+    // "Tutti" è attiva di default
+    expect(pillRow.querySelector('[data-pill="all"]')?.getAttribute("aria-pressed")).toBe("true");
+
+    // Click su "Film anime" filtra la lista
+    act(() => (pillRow.querySelector('[data-pill="film_anime"]') as HTMLButtonElement).click());
+    await flush(30);
+    expect(pillRow.querySelector('[data-pill="film_anime"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(pillRow.querySelector('[data-pill="all"]')?.getAttribute("aria-pressed")).toBe("false");
+    expect(
+      [...panel.querySelectorAll("[data-explore-id]")].map((el) =>
+        el.getAttribute("data-explore-id"),
+      ),
+    ).toEqual(["cat_anime_movie"]);
+
+    // Ricerca che svuota il filtro -> pillole restano visibili, "Azzera filtri" resetta anche la pillola
+    const searchInput = panel.querySelector('input[aria-label="Cerca cataloghi"]') as HTMLInputElement;
+    act(() => setInputValue(searchInput, "nessun-match"));
+    await flush(30);
+    expect(panel.querySelector('[data-testid="film-explore-category-pills"]')).not.toBeNull();
+    expect(panel.querySelector('[data-testid="film-explore-filtered-empty"]')).not.toBeNull();
+    act(() => findButton(panel, "Azzera filtri")!.click());
+    await flush(30);
+    expect(pillRow.querySelector('[data-pill="all"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(6);
+
+    // Se la pillola attiva resta vuota dopo attivazione → fallback automatico a "Tutti"
+    const updatedPillRow = () =>
+      panel.querySelector('[data-testid="film-explore-category-pills"]') as HTMLElement;
+    act(() =>
+      (updatedPillRow().querySelector('[data-pill="serie_anime"]') as HTMLButtonElement).click(),
+    );
+    await flush(30);
+    expect(
+      [...panel.querySelectorAll("[data-explore-id]")].map((el) =>
+        el.getAttribute("data-explore-id"),
+      ),
+    ).toEqual(["cat_anime_series"]);
+
+    const activateSerie = panel.querySelector(
+      'button[aria-label=\'Attiva catalogo "Shonen cult"\']',
+    ) as HTMLButtonElement;
+    act(() => activateSerie.click());
+    await flush(60);
+
+    expect(updatedPillRow().querySelector('[data-pill="serie_anime"]')).toBeNull();
+    expect(updatedPillRow().querySelector('[data-pill="all"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(5);
+  });
+
+  test("nasconde la riga pillole quando nessuna entry in Tutti ha categoria", async () => {
+    installAutoIntersectionObserver();
+    mockBaseFetch({
+      getExplore: () => ({
+        profiloId: "p1",
+        tipo: "generale",
+        configVersion: "v1",
+        attivi: [],
+        gruppi: {
+          tutti: [
+            {
+              id: "cat_1",
+              nome: "Catalogo senza categoria",
+              tipo: "film",
+              media: "movie",
+              stremioType: "movie",
+              fonte: "preset",
+              attivo: false,
+              ordine: null,
+            },
+          ],
+        },
+      }),
+    });
+
+    const container = monta(
+      <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
+    );
+    await flush(60);
+
+    const esploraTab = [...container.querySelectorAll('[role="tab"]')].find((el) =>
+      el.textContent?.includes("Esplora"),
+    ) as HTMLButtonElement;
+    act(() => esploraTab.click());
+    await flush(60);
+
+    const panel = container.querySelector("#film-panel-esplora") as HTMLElement;
+    expect(panel.querySelector('[data-testid="film-explore-category-pills"]')).toBeNull();
+    expect(panel.querySelectorAll("[data-explore-id]").length).toBe(1);
+  });
+});
+
+describe("FilmCatalogCard — prop onOpenDetail e menu agente", () => {
+  test("click sul poster invoca onOpenDetail; riga agente mostra Rimuovi e fallback glyph", async () => {
+    const { FilmCatalogCard } = await import("../FilmCatalogCard");
+    const opened: string[] = [];
+    let removed = false;
+
+    const container = monta(
+      <FilmCatalogCard
+        id="yaca_r_agent"
+        title="Scelte dell'agente"
+        kind="row"
+        variant="home"
+        rowId="r_agent"
+        rowKind="agent"
+        rowState="accesa"
+        canEdit
+        canMove
+        canToggleOff
+        cards={[
+          {
+            id: "tmdb:movie:603",
+            titolo: "Matrix",
+            anno: "1999",
+            poster: null,
+            type: "movie",
+          },
+        ]}
+        onMove={() => {}}
+        onToggleOff={() => {}}
+        onHide={() => {
+          removed = true;
+        }}
+        onOpenDetail={(card) => opened.push(card.id)}
+      />,
+    );
+    await flush(30);
+
+    const posterBtn = container.querySelector('button[data-card-id="tmdb:movie:603"]') as HTMLButtonElement;
+    expect(posterBtn.textContent).toContain("M");
+    expect(posterBtn.textContent).toContain("Matrix");
+    expect(posterBtn.textContent).not.toContain("1999");
+    act(() => posterBtn.click());
+    expect(opened).toEqual(["tmdb:movie:603"]);
+
+    const menu = await openRowMenu(container, "Scelte dell'agente");
+    expect(menu.textContent).toContain("Rinomina");
+    expect(menu.textContent).toContain("Sposta su");
+    expect(menu.textContent).toContain("Sposta giù");
+    expect(menu.textContent).toContain("Disattiva");
+    expect(menu.textContent).toContain("Rimuovi");
+    expect(menu.textContent).not.toContain("Nascondi");
+    clickMenuItem(menu, "Rimuovi");
+    await flush(20);
+    expect(removed).toBe(true);
   });
 });

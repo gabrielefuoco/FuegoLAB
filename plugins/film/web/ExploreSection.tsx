@@ -1,31 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Compass } from "lucide-react";
+import { Compass } from "lucide-react";
 import { t } from "@/core/i18n/strings.it";
 import {
-  Button,
   CollectionView,
   ErrorBanner,
-  ListRow,
   QueryRetryState,
+  cn,
   type FilterGroup,
   type FilterValues,
 } from "@/core/ui";
-import { Switch } from "@/core/ui/shadcn/switch";
 import type {
   FilmExploreDto,
   FilmExploreEntryDto,
   FilmExploreGroupKey,
   FilmExploreTipo,
   FilmHydratedRowDto,
+  FilmPreviewCardDto,
 } from "./api";
-import {
-  CatalogPreviewStrip,
-  exploreTypeLabel,
-  useCatalogPreviewQueue,
-  useLazyPreviewObserver,
-  type PreviewCacheState,
-} from "./CatalogPreview";
+import { exploreTypeLabel, useCatalogPreviewQueue } from "./CatalogPreview";
+import { FilmCatalogCard } from "./FilmCatalogCard";
 import {
   EXPLORE_GROUP_ORDER,
   buildInactiveExploreGroups,
@@ -40,6 +34,142 @@ const EXPLORE_TYPES: readonly FilmExploreTipo[] = [
   "anime",
   "bambini",
 ];
+
+/** Ordine canonico delle 19 categorie Esplora di YACA (`ExplorePanel.tsx`). */
+export const ESPLORA_CATEGORIES = [
+  "🔥 Top & Trend",
+  "🎄 Natale & Halloween",
+  "🎬 Cinema d'Autore & Registi",
+  "🕰️ Classici Eterni",
+  "📚 Tratti da Libri",
+  "🌍 Cinema dal Mondo",
+  "👨‍👩‍👧‍👦 Bambini & Famiglia",
+  "🐉 Fantascienza & Fantasy",
+  "👻 Brivido & Paura",
+  "🌏 K-Drama, Dizi & Asia",
+  "🕵️ Crimine, Mistero & Thriller",
+  "🍿 Serata Leggera & Risate",
+  "💕 Romantico",
+  "🏳️‍🌈 LGBTQ+",
+  "🙏 Fede & Spiritualità",
+  "💥 Adrenalina & Avventura",
+  "🌍 Documentari & Storie Vere",
+  "🔥 Altri Cataloghi",
+  "📺 Network & Piattaforme",
+] as const;
+
+const ANIME_CATEGORY_LABEL = "🏮 Solo Anime";
+const TOP_TREND_LABEL = "🔥 Top & Trend";
+
+function cleanCategory(str?: string): string {
+  if (!str) return "";
+  return str
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+const CLEAN_ANIME_CATEGORY = cleanCategory(ANIME_CATEGORY_LABEL);
+const CLEAN_TOP_TREND = cleanCategory(TOP_TREND_LABEL);
+const CLEAN_CATEGORY_TO_CANONICAL = new Map<string, string>(
+  ESPLORA_CATEGORIES.map((cat) => [cleanCategory(cat), cat]),
+);
+
+function resolveAnimePillId(media?: "movie" | "series" | null): "film_anime" | "serie_anime" {
+  return media === "series" ? "serie_anime" : "film_anime";
+}
+
+function resolveEntryCategoryPillId(entry: FilmExploreEntryDto): string | null {
+  const cleaned = cleanCategory(entry.categoria);
+  if (entry.tipo === "anime" || cleaned === CLEAN_ANIME_CATEGORY) {
+    return resolveAnimePillId(entry.media);
+  }
+  if (!cleaned) return null;
+  return CLEAN_CATEGORY_TO_CANONICAL.get(cleaned) ?? null;
+}
+
+interface ExploreCategoryPill {
+  id: string;
+  label: string;
+  count: number;
+}
+
+function buildCategoryPills(entries: readonly FilmExploreEntryDto[]): ExploreCategoryPill[] {
+  const hasAnyCategorized = entries.some((entry) => Boolean(entry.categoria?.trim()));
+  if (!hasAnyCategorized) return [];
+
+  const counts = new Map<string, number>();
+  let filmAnimeCount = 0;
+  let serieAnimeCount = 0;
+
+  for (const entry of entries) {
+    const pillId = resolveEntryCategoryPillId(entry);
+    if (!pillId) continue;
+    if (pillId === "film_anime") {
+      filmAnimeCount += 1;
+    } else if (pillId === "serie_anime") {
+      serieAnimeCount += 1;
+    } else {
+      counts.set(pillId, (counts.get(pillId) ?? 0) + 1);
+    }
+  }
+
+  const ordered: ExploreCategoryPill[] = [];
+  let animeInserted = false;
+
+  const pushAnimePills = () => {
+    if (filmAnimeCount > 0) {
+      ordered.push({
+        id: "film_anime",
+        label: t("film.exploreAnimeFilm"),
+        count: filmAnimeCount,
+      });
+    }
+    if (serieAnimeCount > 0) {
+      ordered.push({
+        id: "serie_anime",
+        label: t("film.exploreAnimeSerie"),
+        count: serieAnimeCount,
+      });
+    }
+  };
+
+  for (const cat of ESPLORA_CATEGORIES) {
+    const count = counts.get(cat) ?? 0;
+    if (count > 0) {
+      ordered.push({ id: cat, label: cat, count });
+    }
+    if (cleanCategory(cat) === CLEAN_TOP_TREND) {
+      pushAnimePills();
+      animeInserted = true;
+    }
+  }
+
+  if (!animeInserted) {
+    const animePills: ExploreCategoryPill[] = [];
+    if (filmAnimeCount > 0) {
+      animePills.push({
+        id: "film_anime",
+        label: t("film.exploreAnimeFilm"),
+        count: filmAnimeCount,
+      });
+    }
+    if (serieAnimeCount > 0) {
+      animePills.push({
+        id: "serie_anime",
+        label: t("film.exploreAnimeSerie"),
+        count: serieAnimeCount,
+      });
+    }
+    ordered.unshift(...animePills);
+  }
+
+  return [
+    { id: "all", label: t("film.explorePillAll"), count: entries.length },
+    ...ordered,
+  ];
+}
 
 function groupTitle(key: FilmExploreGroupKey): string {
   switch (key) {
@@ -61,6 +191,32 @@ function parseTypesFilter(raw: FilterValues[string]): FilmExploreTipo[] {
   );
 }
 
+type FadeState = "none" | "left" | "right" | "both";
+
+function fadeMaskStyle(fade: FadeState): CSSProperties | undefined {
+  switch (fade) {
+    case "right":
+      return {
+        WebkitMaskImage: "linear-gradient(to right, #000 84%, transparent 100%)",
+        maskImage: "linear-gradient(to right, #000 84%, transparent 100%)",
+      };
+    case "left":
+      return {
+        WebkitMaskImage: "linear-gradient(to left, #000 84%, transparent 100%)",
+        maskImage: "linear-gradient(to left, #000 84%, transparent 100%)",
+      };
+    case "both":
+      return {
+        WebkitMaskImage:
+          "linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)",
+        maskImage:
+          "linear-gradient(to right, transparent 0%, #000 10%, #000 90%, transparent 100%)",
+      };
+    case "none":
+      return undefined;
+  }
+}
+
 export interface ExploreSectionProps {
   instanceId: string;
   query: ReturnType<typeof useQuery<FilmExploreDto>>;
@@ -71,15 +227,16 @@ export interface ExploreSectionProps {
   compileBannerNode?: ReactNode;
   onActivate: (entry: FilmExploreEntryDto) => void;
   onRetry: () => void;
+  onOpenDetail?: (card: FilmPreviewCardDto) => void;
 }
 
 /**
- * Tab Esplora del pannello YACA (v9):
+ * Tab Esplora del pannello YACA (v12):
  * - Mostra SOLO i cataloghi non attivi (`attivo === false`), esclusi fissi e nascoste.
  * - Tab per gruppo con conteggi dei soli non attivi (`CollectionView` + `UnderlineTabs`).
- * - Ricerca (nome / id / descrizione) e filtro per `Tipo` (niente «Solo attivi»).
- * - Solo switch di attivazione (niente switch-off né riordino né posizioni `#N`:
- *   attivando una voce questa scompare da Esplora ed entra in coda in Home).
+ * - In `Tutti`, se presenti `categoria`, mostra la riga di pillole categorie (ordine YACA,
+ *   split `Film anime` / `Serie anime`, conteggi) sotto ricerca/filtri.
+ * - Card unificata `FilmCatalogCard` con griglia poster lazy (max 12) e bottone ghost `+ Attiva`.
  */
 export function ExploreSection({
   instanceId,
@@ -91,39 +248,24 @@ export function ExploreSection({
   compileBannerNode,
   onActivate,
   onRetry,
+  onOpenDetail,
 }: ExploreSectionProps) {
   const [selectedGroup, setSelectedGroup] = useState<FilmExploreGroupKey | null>(null);
+  const [activePill, setActivePill] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [selectedTypes, setSelectedTypes] = useState<FilmExploreTipo[]>([]);
-  // Aperto di default: memorizziamo solo le voci chiuse manualmente dall'utente.
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
+  const [pillFade, setPillFade] = useState<FadeState>("none");
+  const pillRowRef = useRef<HTMLDivElement | null>(null);
 
-  const { previews, requestPreview, getCachedPreview } = useCatalogPreviewQueue(
+  const { previews, requestPreview } = useCatalogPreviewQueue(
     instanceId,
     resetKey,
   );
 
   useEffect(() => {
-    setCollapsedIds({});
     setSelectedGroup(null);
+    setActivePill("all");
   }, [resetKey]);
-
-  const handleTogglePreview = useCallback(
-    (entry: FilmExploreEntryDto) => {
-      setCollapsedIds((prev) => {
-        const currentlyCollapsed = Boolean(prev[entry.id]);
-        if (currentlyCollapsed) {
-          const cached = getCachedPreview(entry.id);
-          if (!cached || cached.status === "error") {
-            requestPreview(entry, { force: cached?.status === "error" });
-          }
-          return { ...prev, [entry.id]: false };
-        }
-        return { ...prev, [entry.id]: true };
-      });
-    },
-    [getCachedPreview, requestPreview],
-  );
 
   const inactiveGroups = useMemo(
     () => (displayedData ? buildInactiveExploreGroups(displayedData, rows) : {}),
@@ -140,6 +282,63 @@ export function ExploreSection({
   }, [inactiveGroups]);
 
   const activeGroup = selectedGroup ?? firstNonEmptyGroup;
+
+  const groupEntries = useMemo(
+    () => inactiveGroups[activeGroup] ?? [],
+    [inactiveGroups, activeGroup],
+  );
+
+  const categoryPills = useMemo<ExploreCategoryPill[]>(
+    () => (activeGroup === "tutti" ? buildCategoryPills(groupEntries) : []),
+    [activeGroup, groupEntries],
+  );
+
+  const showCategoryPills = activeGroup === "tutti" && categoryPills.length > 0;
+  const effectiveActivePill = useMemo(() => {
+    if (!showCategoryPills || activePill === "all") return "all";
+    return categoryPills.some((p) => p.id === activePill) ? activePill : "all";
+  }, [activePill, categoryPills, showCategoryPills]);
+
+  useEffect(() => {
+    if (activePill !== "all" && effectiveActivePill === "all") {
+      setActivePill("all");
+    }
+  }, [activePill, effectiveActivePill]);
+
+  useEffect(() => {
+    const el = pillRowRef.current;
+    if (!el || !showCategoryPills) {
+      setPillFade("none");
+      return;
+    }
+
+    const updateFade = () => {
+      const maxScroll = el.scrollWidth - el.clientWidth;
+      if (maxScroll <= 2) {
+        setPillFade("none");
+        return;
+      }
+      const left = el.scrollLeft > 4;
+      const right = el.scrollLeft < maxScroll - 4;
+      if (left && right) setPillFade("both");
+      else if (right) setPillFade("right");
+      else if (left) setPillFade("left");
+      else setPillFade("none");
+    };
+
+    updateFade();
+    el.addEventListener("scroll", updateFade, { passive: true });
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(updateFade);
+      resizeObserver.observe(el);
+    }
+
+    return () => {
+      el.removeEventListener("scroll", updateFade);
+      resizeObserver?.disconnect();
+    };
+  }, [showCategoryPills, categoryPills.length]);
 
   const tabs = useMemo(
     () =>
@@ -175,7 +374,10 @@ export function ExploreSection({
   );
 
   const activeFilterCount = selectedTypes.length;
-  const hasSearchOrFilters = search.trim().length > 0 || activeFilterCount > 0;
+  const hasSearchOrFilters =
+    search.trim().length > 0 ||
+    activeFilterCount > 0 ||
+    (showCategoryPills && effectiveActivePill !== "all");
 
   const handleApplyFilters = (next: FilterValues) => {
     setSelectedTypes(parseTypesFilter(next.type));
@@ -183,17 +385,22 @@ export function ExploreSection({
 
   const handleResetFilters = () => {
     setSelectedTypes([]);
+    setActivePill("all");
   };
-
-  const groupEntries = useMemo(
-    () => inactiveGroups[activeGroup] ?? [],
-    [inactiveGroups, activeGroup],
-  );
 
   const filteredEntries = useMemo(() => {
     const q = search.trim().toLowerCase();
     return groupEntries.filter((entry) => {
-      if (selectedTypes.length > 0 && !selectedTypes.includes(entry.tipo)) return false;
+      if (
+        showCategoryPills &&
+        effectiveActivePill !== "all" &&
+        resolveEntryCategoryPillId(entry) !== effectiveActivePill
+      ) {
+        return false;
+      }
+      if (selectedTypes.length > 0 && !selectedTypes.includes(entry.tipo)) {
+        return false;
+      }
       if (q.length > 0) {
         const matchesName = entry.nome.toLowerCase().includes(q);
         const matchesId = entry.id.toLowerCase().includes(q);
@@ -202,7 +409,7 @@ export function ExploreSection({
       }
       return true;
     });
-  }, [groupEntries, selectedTypes, search]);
+  }, [groupEntries, showCategoryPills, effectiveActivePill, selectedTypes, search]);
 
   if (query.isLoading && !displayedData) {
     return (
@@ -271,7 +478,9 @@ export function ExploreSection({
 
   const emptyGroupState = (
     <div
-      data-testid={hasSearchOrFilters ? "film-explore-filtered-empty" : "film-explore-group-empty"}
+      data-testid={
+        hasSearchOrFilters ? "film-explore-filtered-empty" : "film-explore-group-empty"
+      }
       className="px-4 py-8 text-center"
     >
       <p className="text-body font-medium text-primary">
@@ -307,7 +516,10 @@ export function ExploreSection({
       <CollectionView
         tabs={tabs}
         activeTab={activeGroup}
-        onTabChange={(next) => setSelectedGroup(next as FilmExploreGroupKey)}
+        onTabChange={(next) => {
+          setSelectedGroup(next as FilmExploreGroupKey);
+          setActivePill("all");
+        }}
         tabsAriaLabel={t("film.exploreTabsAria")}
         search={{
           value: search,
@@ -322,120 +534,69 @@ export function ExploreSection({
           onApply: handleApplyFilters,
           onReset: handleResetFilters,
         }}
-        isEmpty={filteredEntries.length === 0}
-        empty={emptyGroupState}
+        isEmpty={false}
       >
-        <div
-          data-explore-group={activeGroup}
-          className="divide-y divide-subtle"
-        >
-          {filteredEntries.map((entry) => {
-            const isExpanded = !collapsedIds[entry.id];
-            const previewState = previews[entry.id];
+        {showCategoryPills ? (
+          <div
+            ref={pillRowRef}
+            role="group"
+            aria-label={t("film.explorePillsAria")}
+            data-testid="film-explore-category-pills"
+            data-fade={pillFade === "none" ? undefined : pillFade}
+            style={fadeMaskStyle(pillFade)}
+            className="no-scrollbar mb-1 flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5"
+          >
+            {categoryPills.map((pill) => {
+              const isSelected = effectiveActivePill === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  data-pill={pill.id}
+                  aria-pressed={isSelected}
+                  onClick={() => setActivePill(pill.id)}
+                  className={cn(
+                    "tap-target inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control border px-3 text-meta font-medium transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                    isSelected
+                      ? "border-accent-border bg-accent-soft text-accent-ink"
+                      : "border-transparent bg-elevated text-secondary hover:text-primary",
+                  )}
+                >
+                  <span>{pill.label}</span>
+                  <span className="font-mono text-data tabular-nums opacity-70">
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
 
-            return (
-              <ExploreEntryItem
+        {filteredEntries.length === 0 ? (
+          emptyGroupState
+        ) : (
+          <div
+            data-explore-group={activeGroup}
+            className="divide-y divide-subtle"
+          >
+            {filteredEntries.map((entry) => (
+              <FilmCatalogCard
                 key={entry.id}
-                entry={entry}
-                isExpanded={isExpanded}
-                previewState={previewState}
+                id={entry.id}
+                title={entry.nome}
+                kind="catalog"
+                variant="explore"
+                exploreEntry={entry}
+                previewState={previews[entry.id]}
                 onVisible={requestPreview}
-                onActivate={onActivate}
-                onTogglePreview={handleTogglePreview}
-                onRetryPreview={(item) => requestPreview(item, { force: true })}
+                onActivate={() => onActivate(entry)}
+                onRetryPreview={() => requestPreview(entry, { force: true })}
+                onOpenDetail={onOpenDetail}
               />
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
       </CollectionView>
     </div>
-  );
-}
-
-interface ExploreEntryItemProps {
-  entry: FilmExploreEntryDto;
-  isExpanded: boolean;
-  previewState?: PreviewCacheState;
-  onVisible: (entry: FilmExploreEntryDto) => void;
-  onActivate: (entry: FilmExploreEntryDto) => void;
-  onTogglePreview: (entry: FilmExploreEntryDto) => void;
-  onRetryPreview: (entry: FilmExploreEntryDto) => void;
-}
-
-function ExploreEntryItem({
-  entry,
-  isExpanded,
-  previewState,
-  onVisible,
-  onActivate,
-  onTogglePreview,
-  onRetryPreview,
-}: ExploreEntryItemProps) {
-  const articleRef = useRef<HTMLElement | null>(null);
-  useLazyPreviewObserver(articleRef, entry, isExpanded, previewState, onVisible);
-
-  return (
-    <article
-      ref={articleRef}
-      data-explore-id={entry.id}
-      data-explore-active="false"
-      className="space-y-2 py-3 first:pt-1 last:pb-0"
-    >
-      <ListRow
-        className="border-b-0 px-0 py-0"
-        title={
-          <span className="min-w-0 truncate">{entry.nome}</span>
-        }
-        subtitle={
-          <span className="block space-y-0.5">
-            <span className="block text-micro text-muted">
-              {exploreTypeLabel(entry.tipo)}
-            </span>
-            {entry.descrizione ? (
-              <span className="line-clamp-2 block text-micro text-secondary">
-                {entry.descrizione}
-              </span>
-            ) : null}
-          </span>
-        }
-        trailing={
-          <Switch
-            checked={false}
-            aria-label={t("film.exploreToggleOffLabel", { nome: entry.nome })}
-            onCheckedChange={(checked) => {
-              if (checked) onActivate(entry);
-            }}
-          />
-        }
-      />
-
-      {isExpanded ? (
-        <CatalogPreviewStrip
-          state={previewState}
-          onRetry={() => onRetryPreview(entry)}
-        />
-      ) : null}
-
-      <div className="flex items-center">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="tap-target -ml-2 h-auto min-h-[44px] px-2 py-1 text-micro text-muted hover:text-primary"
-          aria-expanded={isExpanded}
-          leadingIcon={
-            isExpanded ? (
-              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            )
-          }
-          onClick={() => onTogglePreview(entry)}
-        >
-          {isExpanded
-            ? t("film.explorePreviewHideButton")
-            : t("film.explorePreviewShowButton")}
-        </Button>
-      </div>
-    </article>
   );
 }

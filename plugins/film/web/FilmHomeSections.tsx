@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -33,6 +33,7 @@ import type {
   FilmExploreEntryDto,
   FilmHydratedRowDto,
   FilmInstallDto,
+  FilmPreviewCardDto,
   FilmProfileDto,
   FilmRowsDto,
   FilmStateDto,
@@ -40,14 +41,13 @@ import type {
   FilmStremioAddonsDto,
   FilmStremioProfilesDto,
 } from "./api";
-import { ActiveCatalogItem } from "./ActiveCatalogItem";
 import { useCatalogPreviewQueue } from "./CatalogPreview";
+import { FilmCatalogCard } from "./FilmCatalogCard";
 import {
   formatItalianDateTime,
   yacaProfileTypeLabel,
 } from "./format";
 import { buildHomeCatalogList } from "./homeCatalogs";
-import { RowCard } from "./RowCard";
 
 export type CompileBannerState =
   | { phase: "idle" }
@@ -994,12 +994,13 @@ export interface HomeCatalogsSectionProps {
   onRetryExplore: () => void;
   onRetryRows: () => void;
   onGoToExplore?: () => void;
+  onOpenDetail?: (card: FilmPreviewCardDto) => void;
 }
 
 /**
- * Elenco unico della Home v9: TUTTI i cataloghi attivi del profilo (watchlist, preset,
+ * Elenco unico della Home v12: TUTTI i cataloghi attivi del profilo (watchlist, preset,
  * righe/raccomandazioni attive, creazioni) nell'ordine reale del manifest Stremio.
- * Esclude i due cataloghi fissi di ricerca e le righe nascoste.
+ * Usa la card condivisa `FilmCatalogCard` con griglia poster sempre visibile (max 12).
  */
 export function HomeCatalogsSection({
   instanceId,
@@ -1021,32 +1022,11 @@ export function HomeCatalogsSection({
   onRetryExplore,
   onRetryRows,
   onGoToExplore,
+  onOpenDetail,
 }: HomeCatalogsSectionProps) {
-  const [collapsedIds, setCollapsedIds] = useState<Record<string, boolean>>({});
-  const { previews, requestPreview, getCachedPreview } = useCatalogPreviewQueue(
+  const { previews, requestPreview } = useCatalogPreviewQueue(
     instanceId,
     resetKey,
-  );
-
-  useEffect(() => {
-    setCollapsedIds({});
-  }, [resetKey]);
-
-  const handleTogglePreview = useCallback(
-    (entry: FilmExploreEntryDto) => {
-      setCollapsedIds((prev) => {
-        const currentlyCollapsed = Boolean(prev[entry.id]);
-        if (currentlyCollapsed) {
-          const cached = getCachedPreview(entry.id);
-          if (!cached || cached.status === "error") {
-            requestPreview(entry, { force: cached?.status === "error" });
-          }
-          return { ...prev, [entry.id]: false };
-        }
-        return { ...prev, [entry.id]: true };
-      });
-    },
-    [getCachedPreview, requestPreview],
   );
 
   const items = useMemo(
@@ -1138,13 +1118,13 @@ export function HomeCatalogsSection({
 
   return (
     <section
-      className="space-y-2 border-t border-subtle pt-4"
+      className="space-y-1 border-t border-subtle pt-4"
       aria-label={t("film.rowsTitle")}
     >
       {actionError ? <ErrorBanner message={actionError} /> : null}
 
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-meta font-medium text-primary">
+      <div className="flex items-baseline justify-between gap-2">
+        <h3 className="text-title font-medium text-primary">
           {t("film.rowsTitle")}
         </h3>
         {rowsQuery.data?.troncato ? (
@@ -1163,43 +1143,60 @@ export function HomeCatalogsSection({
           const isLast = index === items.length - 1;
 
           if (item.kind === "row") {
-            const { row, entry } = item;
+            const { row } = item;
             return (
-              <RowCard
+              <FilmCatalogCard
                 key={item.id}
-                row={row}
+                id={item.id}
+                title={row.nome}
+                kind="row"
+                variant="home"
+                rowId={row.rowId}
+                rowOrder={row.ordine}
+                rowState={row.stato}
+                rowKind={row.origine === "motore" ? "engine" : "agent"}
+                catalogKind="row"
+                cards={row.card}
+                cardSorgente={row.cardSorgente}
+                cardNota={row.cardNota}
+                cardErrore={row.cardErrore}
                 orderIndex={index}
-                exploreEntry={entry}
                 isFirst={isFirst}
                 isLast={isLast}
                 canEdit={canEditCure}
-                canToggle={Boolean(row.catalog_id)}
                 canMove={Boolean(row.catalog_id)}
+                canToggleOff={Boolean(row.catalog_id)}
                 renameError={renameErrors[row.rowId] ?? null}
                 onClearRenameError={() => onClearRenameError(row.rowId)}
-                onToggle={(_rowId, nextOn) => onToggleRow(row, nextOn)}
-                onRename={onRenameRow}
-                onMove={(_rowId, dir) => onMoveCatalog(item.id, dir)}
-                onHide={onHideRow}
+                onRename={(nextName) => onRenameRow(row.rowId, nextName)}
+                onMove={(dir) => onMoveCatalog(item.id, dir)}
+                onToggleOff={() => onToggleRow(row, false)}
+                onHide={() => onHideRow(row)}
+                onOpenDetail={onOpenDetail}
               />
             );
           }
 
-          const isExpanded = !collapsedIds[item.id];
           return (
-            <ActiveCatalogItem
+            <FilmCatalogCard
               key={item.id}
-              entry={item.entry}
+              id={item.id}
+              title={item.entry.nome}
+              kind="catalog"
+              variant="home"
+              catalogKind={item.entry.fonte}
+              exploreEntry={item.entry}
+              previewState={previews[item.id]}
               orderIndex={index}
               isFirst={isFirst}
               isLast={isLast}
-              isExpanded={isExpanded}
-              previewState={previews[item.id]}
+              canMove
+              canToggleOff
+              onMove={(dir) => onMoveCatalog(item.id, dir)}
+              onToggleOff={() => onToggleCatalogOff(item.entry)}
               onVisible={requestPreview}
-              onToggleOff={onToggleCatalogOff}
-              onMove={onMoveCatalog}
-              onTogglePreview={handleTogglePreview}
-              onRetryPreview={(entry) => requestPreview(entry, { force: true })}
+              onRetryPreview={() => requestPreview(item.entry, { force: true })}
+              onOpenDetail={onOpenDetail}
             />
           );
         })}

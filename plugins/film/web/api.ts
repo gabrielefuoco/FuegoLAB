@@ -264,6 +264,7 @@ export interface FilmExploreEntryDto {
   id: string;
   nome: string;
   descrizione?: string;
+  categoria?: string;
   tipo: FilmExploreTipo;
   media: "movie" | "series" | null;
   stremioType: "movie" | "series" | "anime";
