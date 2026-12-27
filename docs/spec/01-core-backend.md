@@ -149,13 +149,27 @@ resta **solo** sulla registrazione: il login è email+password, senza secondo fa
   frammenti vietati, niente email/nome dentro la password. Vale su registrazione e cambio password,
   **non** sul login (una password vecchia e debole deve poter ancora entrare).
 - **Header** (`http/securityHeaders.ts`): `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`,
-  `CSP frame-ancestors 'none'`. HSTS non serve (`.dev` è in HSTS preload). La CSP completa della PWA
-  non c'è ancora: va provata in report-only prima di metterla.
+  `CSP frame-ancestors 'none'` (enforcing) più la **CSP completa in `Report-Only`**
+  (`CSP_REPORT_ONLY`: `'self'` + `youtube-nocookie` per gli iframe + `i.ytimg.com` per le anteprime +
+  `blob:` per il service worker; niente Google Fonts né Maps JS, verificato in `web/`). Quando il
+  report-only è pulito da un po' si promuove a `Content-Security-Policy`. HSTS non serve (`.dev` è
+  in HSTS preload).
 - **Spenti**: reset password e verifica email (non c'è un server di posta; Better Auth risponde
   `RESET_PASSWORD_DISABLED` / `VERIFICATION_EMAIL_NOT_ENABLED`).
-- Al bordo Cloudflare c'è anche una regola WAF rate-limit su `/api/auth/sign-in*` e `/api/auth/sign-up*`
-  (5 richieste/10 s per IP): il piano free non permette finestre più lunghe, quindi è un urto, non
-  il throttle — quello vero è il middleware.
+- **Bordo Cloudflare**: regola WAF rate-limit su `/api/auth/sign-in*` e `/api/auth/sign-up*`
+  (5 richieste/10 s per IP, block 10 s). Il piano free non permette finestre più lunghe: è un urto,
+  non il throttle — quello vero è il middleware. `TRUSTED_ORIGINS` contiene **solo** `lab.`.
+- **Backup** (`scripts/backup.sh`): `umask 077` all'inizio (file 600, cartelle 700) perché i backup
+  contengono il DB con sessioni e hash delle password, e non sono serviti dal web
+  (`backups/` sta fuori da `/srv/fuegolab/data` e da `public/`).
+- **Isolamento fra utenti** (gli amici che si registrano): i dati sono dell'**istanza** e
+  `roleOf(db, instanceId, userId)` decide; non-membro → 404, membro non titolare → 403 sulle
+  azioni da titolare (segreti, eliminazione). Pin, inbox, notifiche, push hanno `user.id` dalla
+  sessione chiuso in query, mai un parametro. Il file `scripts/e2e-sharing.sh` (server finto
+  `server/scripts/e2e-sharing-fake-server.ts`) verifica A/B dentro, C fuori, e la revoca quando A
+  toglie B: da rilanciare quando si tocca la membership.
+  Nota: `GET /api/metrics` è aggregato di processo, visibile a qualunque utente autenticato (non
+  esiste un ruolo admin) — con più utenti non è un segreto, ma non è nemmeno per-utente.
 
 ## Registry
 

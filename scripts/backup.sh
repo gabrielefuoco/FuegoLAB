@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# I backup contengono il DB (sessioni, hash delle password, segreti cifrati): solo
+# il proprietario del servizio deve poterli leggere. `umask 077` ⇒ file 600, cartelle 700.
+umask 077
+
 # Backup automatico di FuegoLAB (SQLite WAL-safe + sessions/, covers/, uploads/, workspaces/).
 # Nota: eseguito sul mate dal timer systemd fuegolab-backup.timer.
 # Non include .env ne' pi-home/ (nessun segreto nel backup).

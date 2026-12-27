@@ -147,6 +147,11 @@ Tre dettagli che evitano bug subdoli:
 cd /srv/<progetto> && git pull && docker compose up -d --build
 ```
 
+Nota (2026-12-27): su `mate`, `/srv/fuegolab` **non è un checkout git** (niente `.git`): il
+`git pull` lì risponde `fatal: not a git repository`. In pratica i file si copiano dal repo locale
+(i sorgenti sono in sync con `main`: verificato via hash) e poi `docker compose up -d --build`.
+Se un giorno si vuole il `git pull`, serve un deploy key o un token sul mate.
+
 La migration gira dentro `server/src/index.ts` all'avvio, quindi un `--build` applica anche lo schema.
 
 ### Migration pesanti (e backup pre-migration)
