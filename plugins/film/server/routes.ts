@@ -227,7 +227,7 @@ export function mountFilmRoutes(api: Hono<AppEnv>, deps: FilmRoutesDeps): void {
     }
 
     try {
-      const { profiles, activeProfileId } = await yaca.listProfiles(tokenRead.token);
+      const { profiles, activeProfileId } = await yaca.listProfilesForInstance(instanceId);
       return c.json({
         connected: true,
         status: "ok" as const,

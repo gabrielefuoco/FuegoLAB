@@ -152,9 +152,10 @@ export function useFilmProfileActions({
       const targetName =
         iconPickerProfile?.id === profileId
           ? iconPickerProfile.name
-          : (queryClient
-              .getQueryData<FilmProfilesDto>(keys.profiles)
-              ?.profiles.find((p) => p.id === profileId)?.name ?? profileId);
+          : ((queryClient.getQueryData<FilmStatusDto>(keys.status)?.profiles ??
+              queryClient.getQueryData<FilmProfilesDto>(keys.profiles)?.profiles)?.find(
+              (p) => p.id === profileId,
+            )?.name ?? profileId);
       setIconUpdatePending(true);
       setIconUpdateError(null);
       setProfileNotice(null);
@@ -249,8 +250,12 @@ export function useFilmProfileActions({
         );
         const profileName =
           queryClient
+            .getQueryData<FilmStatusDto>(keys.status)
+            ?.profiles.find((p) => p.id === profileId)?.name ??
+          queryClient
             .getQueryData<FilmProfilesDto>(keys.profiles)
-            ?.profiles.find((p) => p.id === profileId)?.name ?? profileId;
+            ?.profiles.find((p) => p.id === profileId)?.name ??
+          profileId;
         setProfileNotice(t("film.profileStremioLinkedNotice", { nome: profileName }));
         await invalidateFilmQueries(queryClient, keys);
       } catch (err) {

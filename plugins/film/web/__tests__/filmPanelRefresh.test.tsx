@@ -207,7 +207,7 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
     );
 
     for (const [name, queryKey] of Object.entries(keys)) {
-      if (name === "all") continue;
+      if (name === "all" || name === "profiles") continue;
       const state = qc.getQueryState(queryKey);
       if (
         name === "install" ||
@@ -219,12 +219,7 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
           isInvalidated: true,
         });
       } else {
-        const path =
-          name === "profiles"
-            ? "profili"
-            : name === "explore"
-              ? "esplora"
-              : name;
+        const path = name === "explore" ? "esplora" : name;
         const count = counts.get(`GET /api/film/${path}`) ?? 0;
         expect({ name, refetched: count >= 2 }).toEqual({
           name,

@@ -16,6 +16,11 @@ import {
   isCacheableReadPath,
   isWriteInvalidatingRequest,
 } from "./readCache";
+import {
+  DEFAULT_FILM_RESPONSE_CACHE_MAX_ENTRIES,
+  DEFAULT_FILM_RESPONSE_CACHE_STALE_MAX_MS,
+  createSwrCache,
+} from "./swrCache";
 export { DEFAULT_YACA_READ_CACHE_TTL_MS } from "./readCache";
 
 /**
@@ -555,6 +560,10 @@ export interface YacaClientOptions {
   previewCacheMaxEntries?: number;
   previewConcurrency?: number;
   presetCacheTtlMs?: number;
+  /** Cache SWR dei DTO normalizzati del plugin (0 = disabilitata; default 0 sul client nudo). */
+  responseCacheFreshTtlMs?: number;
+  responseCacheStaleMaxMs?: number;
+  responseCacheMaxEntries?: number;
   now?: () => number;
   fetchImpl?: typeof fetch;
   getSecret?: PluginSecretReader;
@@ -1600,6 +1609,18 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   const presetCacheTtlMs =
     options.presetCacheTtlMs ?? DEFAULT_YACA_PRESET_CACHE_TTL_MS;
   const nowFn = options.now ?? (() => Date.now());
+  const responseCache = createSwrCache({
+    freshTtlMs: options.responseCacheFreshTtlMs ?? 0,
+    staleMaxMs:
+      options.responseCacheStaleMaxMs ?? DEFAULT_FILM_RESPONSE_CACHE_STALE_MAX_MS,
+    maxEntries:
+      options.responseCacheMaxEntries ?? DEFAULT_FILM_RESPONSE_CACHE_MAX_ENTRIES,
+    now: nowFn,
+  });
+  const responseProfileKey = (profileId?: string): string =>
+    profileId?.trim() || "active";
+  const responseCacheKey = (kind: string, profileId?: string): string =>
+    `${kind}\0${responseProfileKey(profileId)}`;
   const presetCache = new Map<
     string,
     { map: Map<string, string>; expiresAt: number }
@@ -1743,7 +1764,13 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     });
   };
 
+  const invalidateResponseCache = (instanceId?: string): void => {
+    responseCache.invalidate(instanceId);
+  };
+
   const invalidatePreviewCache = (instanceId?: string): void => {
+    // Le card delle righe vivono anche nel DTO `rows` in cache: svuota pure quello.
+    invalidateResponseCache(instanceId);
     if (instanceId) {
       previewGenerations.set(instanceId, currentPreviewGen(instanceId) + 1);
       for (const [key, entry] of previewCache) {
@@ -2196,12 +2223,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       try {
         const result = await requestForInstanceRaw(instanceId, pathname, init);
         readCache.invalidateInstance(instanceId);
+        responseCache.invalidate(instanceId);
         return result;
       } catch (err) {
         // Su 409 (es. `conflitto_versione`) lo stato remoto è già cambiato:
         // invalidiamo subito così il rileggi+ritenta non usa la voce stantia.
         if (err instanceof YacaApiError && err.status === 409) {
           readCache.invalidateInstance(instanceId);
+          responseCache.invalidate(instanceId);
         }
         throw err;
       }
@@ -2222,10 +2251,12 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     instanceId: string,
     profileId?: string,
   ): Promise<unknown> =>
-    requestForInstance(
-      instanceId,
-      `/api/agent/v1/cure${profileQuerySuffix(profileId)}`,
-      { method: "GET" },
+    responseCache.getOrLoad(instanceId, responseCacheKey("cure", profileId), () =>
+      requestForInstance(
+        instanceId,
+        `/api/agent/v1/cure${profileQuerySuffix(profileId)}`,
+        { method: "GET" },
+      ),
     );
 
   /** Sostituisce la cura del profilo (`PUT /api/agent/v1/cure`) senza logica di merge. */
@@ -2308,13 +2339,18 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     );
 
   /** Legge i profili-persona dell'account YACA per una istanza (`GET /api/profilo/profili`). */
-  const listProfilesForInstance = async (instanceId: string): Promise<YacaProfilesResult> => {
-    const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
-      method: "GET",
-    });
-    const { profiles, activeProfileId } = normalizeProfileList(payload);
-    return { profiles, activeProfileId };
-  };
+  const listProfilesForInstance = async (instanceId: string): Promise<YacaProfilesResult> =>
+    responseCache.getOrLoad(
+      instanceId,
+      responseCacheKey("profiles"),
+      async (): Promise<YacaProfilesResult> => {
+        const payload = await requestForInstance(instanceId, "/api/profilo/profili", {
+          method: "GET",
+        });
+        const { profiles, activeProfileId } = normalizeProfileList(payload);
+        return { profiles, activeProfileId };
+      },
+    );
 
   /**
    * Attiva un profilo-persona su YACA (`POST /api/profilo/profili/:id/attiva`)
@@ -2464,7 +2500,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
   };
 
   /** Legge lo stato compatto del profilo (`GET /api/agent/v1/state`). */
-  const getStateForInstance = async (
+  const loadStateForInstance = async (
     instanceId: string,
     profileId?: string,
   ): Promise<YacaStateResult> => {
@@ -2549,6 +2585,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       segnaliDopo: asFiniteNumber(rec.segnaliDopo, 0),
     };
   };
+
+  const getStateForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<YacaStateResult> =>
+    responseCache.getOrLoad(instanceId, responseCacheKey("state", profileId), () =>
+      loadStateForInstance(instanceId, profileId),
+    );
 
   /**
    * Chiede a YACA l'anteprima (fino a 20 card + diagnosi) con un token già letto.
@@ -2673,7 +2717,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
    * Riconcilia `attivo` e `ordine` tra gruppi e campi autorevoli `attivi`/`cataloghi`
    * (se presenti) così una voce non può risultare attiva in un gruppo e spenta in un altro.
    */
-  const getExploreForInstance = async (
+  const loadExploreForInstance = async (
     instanceId: string,
     profileId?: string,
   ): Promise<YacaExploreResult> => {
@@ -2802,6 +2846,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
     };
   };
 
+  const getExploreForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<YacaExploreResult> =>
+    responseCache.getOrLoad(instanceId, responseCacheKey("explore", profileId), () =>
+      loadExploreForInstance(instanceId, profileId),
+    );
+
   /**
    * Attiva o disattiva un catalogo del profilo (`POST /api/profilo/cataloghi/attiva`).
    * YACA legge `id`, `attivo` e l'eventuale `profileId` dal body JSON.
@@ -2879,7 +2931,7 @@ export function createYacaClient(options: YacaClientOptions = {}) {
    * - Se una riga non ha `catalog_id`, espone i soli `titoli` senza poster e lo dichiara.
    * - Se una singola anteprima fallisce, le altre righe restano intatte (`card: []` + `cardErrore`).
    */
-  const getRowsForInstance = async (
+  const loadRowsForInstance = async (
     instanceId: string,
     profileId?: string,
   ): Promise<YacaRowsResult> => {
@@ -3097,6 +3149,14 @@ export function createYacaClient(options: YacaClientOptions = {}) {
       troncato: rawList.length > FILM_MAX_ROWS,
     };
   };
+
+  const getRowsForInstance = async (
+    instanceId: string,
+    profileId?: string,
+  ): Promise<YacaRowsResult> =>
+    responseCache.getOrLoad(instanceId, responseCacheKey("rows", profileId), () =>
+      loadRowsForInstance(instanceId, profileId),
+    );
 
   /**
    * Compone l'URL del manifest Stremio dai campi reali esposti da `GET /api/profilo`

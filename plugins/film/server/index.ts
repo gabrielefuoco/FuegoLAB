@@ -50,6 +50,11 @@ import {
   createYacaClient,
   type YacaClientOptions,
 } from "./yacaClient";
+import {
+  DEFAULT_FILM_RESPONSE_CACHE_FRESH_TTL_MS,
+  DEFAULT_FILM_RESPONSE_CACHE_MAX_ENTRIES,
+  DEFAULT_FILM_RESPONSE_CACHE_STALE_MAX_MS,
+} from "./swrCache";
 
 /**
  * Routine di default dell'istanza YACA (film-v2/06): ogni notte alle 03:00 (ora italiana)
@@ -102,6 +107,9 @@ export function createFilmBackendApp(
     ((instanceId: string, userId: string) => roleOf(database, instanceId, userId));
   const { setSecret, deleteSecret } = options;
   const yaca = createYacaClient({
+    responseCacheFreshTtlMs: DEFAULT_FILM_RESPONSE_CACHE_FRESH_TTL_MS,
+    responseCacheStaleMaxMs: DEFAULT_FILM_RESPONSE_CACHE_STALE_MAX_MS,
+    responseCacheMaxEntries: DEFAULT_FILM_RESPONSE_CACHE_MAX_ENTRIES,
     ...(options.yaca ?? {}),
     ...(options.getSecret ? { getSecret: options.getSecret } : {}),
   });
@@ -299,4 +307,12 @@ export {
   type YacaToolInput,
 };
 export { YACA_SYSTEM_PROMPT } from "./prompt";
+export {
+  DEFAULT_FILM_RESPONSE_CACHE_FRESH_TTL_MS,
+  DEFAULT_FILM_RESPONSE_CACHE_MAX_ENTRIES,
+  DEFAULT_FILM_RESPONSE_CACHE_STALE_MAX_MS,
+  createSwrCache,
+  type SwrCache,
+  type SwrCacheOptions,
+} from "./swrCache";
 export default filmBackendApp;

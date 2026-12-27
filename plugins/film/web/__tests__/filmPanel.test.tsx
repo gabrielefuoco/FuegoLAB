@@ -757,6 +757,9 @@ describe("FilmPanelView", () => {
     expect(container.textContent).not.toContain("Collegato");
     expect(container.textContent).not.toContain("Server:");
     expect(container.textContent).not.toContain("Installa in Stremio");
+    await waitFor(() =>
+      Boolean(container.textContent?.includes("2 nuovi segnali")),
+    );
     expect(container.textContent).toContain("2 nuovi segnali");
 
     // Righe attive ordinate con poster (solo titolo, niente anno/switch/tipo/diagnosi).
@@ -2974,7 +2977,9 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
     const containerWithAlert = monta(
       <FilmPanelView instanceId="inst-film-1" instanceName="Cinema" role="owner" />,
     );
-    await flush(60);
+    await waitFor(
+      () => containerWithAlert.querySelector('[data-testid="film-home-alerts"]') !== null,
+    );
     const alerts = containerWithAlert.querySelector('[data-testid="film-home-alerts"]');
     expect(alerts).not.toBeNull();
     expect(alerts!.textContent).toContain("Motore non raggiungibile");

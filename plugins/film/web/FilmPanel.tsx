@@ -20,7 +20,6 @@ import {
   fetchFilmCure,
   fetchFilmExplore,
   fetchFilmInstall,
-  fetchFilmProfiles,
   fetchFilmRows,
   fetchFilmState,
   fetchFilmStatus,
@@ -41,7 +40,6 @@ import {
   type FilmHydratedRowDto,
   type FilmInstallDto,
   type FilmPreviewCardDto,
-  type FilmProfilesDto,
   type FilmRowsDto,
   type FilmStateDto,
   type FilmStatusDto,
@@ -400,6 +398,7 @@ function ConnectedView({
   );
   const [exploreActionError, setExploreActionError] = useState<string | null>(null);
   const [exploreResetNonce, setExploreResetNonce] = useState(0);
+  const [stateReady, setStateReady] = useState(false);
 
   const cureStateRef = useRef<{ operazioni: CuraOperazione[]; versione: number } | null>(
     null,
@@ -411,18 +410,6 @@ function ConnectedView({
   const compileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const profileEpochRef = useRef(0);
   const mountedRef = useRef(true);
-
-  const profilesQuery = useQuery<FilmProfilesDto>({
-    queryKey: keys.profiles,
-    queryFn: () => fetchFilmProfiles(instanceId),
-    ...volatileQueryOptions,
-  });
-
-  const stateQuery = useQuery<FilmStateDto>({
-    queryKey: keys.state,
-    queryFn: () => fetchFilmState(instanceId),
-    ...volatileQueryOptions,
-  });
 
   const rowsQuery = useQuery<FilmRowsDto>({
     queryKey: keys.rows,
@@ -440,6 +427,27 @@ function ConnectedView({
     queryKey: keys.explore,
     queryFn: () => fetchFilmExplore(instanceId),
     enabled: activeTab === "home" || activeTab === "esplora",
+    ...volatileQueryOptions,
+  });
+
+  // `/state` in YACA costa 2,5–3,5 s a freddo e non serve per il primo render della Home
+  // (solo alert e copy dello stato vuoto): lo chiediamo dopo che righe ed Esplora sono
+  // state servite (o subito quando si apre Impostazioni).
+  useEffect(() => {
+    if (stateReady) return;
+    if (activeTab === "impostazioni") {
+      setStateReady(true);
+      return;
+    }
+    if (rowsQuery.isLoading || exploreQuery.isLoading) return;
+    const timer = setTimeout(() => setStateReady(true), 0);
+    return () => clearTimeout(timer);
+  }, [stateReady, activeTab, rowsQuery.isLoading, exploreQuery.isLoading]);
+
+  const stateQuery = useQuery<FilmStateDto>({
+    queryKey: keys.state,
+    queryFn: () => fetchFilmState(instanceId),
+    enabled: stateReady || activeTab === "impostazioni",
     ...volatileQueryOptions,
   });
 
@@ -532,9 +540,8 @@ function ConnectedView({
     }
   }, [cureQuery.data, cureWriteQueue]);
 
-  const activeProfileId =
-    profilesQuery.data?.activeProfileId ?? status.activeProfileId;
-  const profiles = profilesQuery.data?.profiles ?? status.profiles;
+  const activeProfileId = status.activeProfileId;
+  const profiles = status.profiles;
 
   const displayedRows = optimisticRows ?? rowsQuery.data?.righe ?? [];
 
