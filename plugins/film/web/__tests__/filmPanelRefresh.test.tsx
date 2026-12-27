@@ -194,20 +194,11 @@ describe("invalidateFilmQueries e refresh pannello (ticket 12)", () => {
     const container = monta(qc, <FilmPanelView instanceId="inst-film-1" role="owner" />);
     await waitFor(() => (counts.get("GET /api/film/state") ?? 0) >= 1);
 
-    const trigger = container.querySelector(
-      '[data-testid="film-profile-selector"]',
+    const dotP2 = container.querySelector(
+      '[data-dot-profile-id="p2"]',
     ) as HTMLButtonElement | null;
-    expect(trigger).not.toBeNull();
-    act(() => trigger!.click());
-    await flush(40);
-
-    const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null;
-    expect(dialog).not.toBeNull();
-    const animeBtn = [...dialog!.querySelectorAll("button")].find((btn) =>
-      btn.textContent?.includes("Anime"),
-    );
-    expect(animeBtn).toBeDefined();
-    act(() => animeBtn!.click());
+    expect(dotP2).not.toBeNull();
+    act(() => dotP2!.click());
 
     await waitFor(
       () =>

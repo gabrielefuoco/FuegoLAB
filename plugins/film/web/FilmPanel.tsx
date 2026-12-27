@@ -62,7 +62,6 @@ import {
   getAuthoritativeActiveIds,
 } from "./homeCatalogs";
 import {
-  CompactProfileSelector,
   CompileBannerView,
   ConnectionStatusCard,
   HomeAlertsBanner,
@@ -72,6 +71,8 @@ import {
   StateBannerCard,
   type CompileBannerState,
 } from "./FilmHomeSections";
+import { ProfileFan } from "./ProfileFan";
+import { ProfileIconPickerSheet } from "./ProfileIconPicker";
 import { OnboardingForm } from "./OnboardingForm";
 import {
   CreateProfileDialog,
@@ -1003,7 +1004,7 @@ function ConnectedView({
           aria-labelledby="film-tab-home"
           className="space-y-4"
         >
-          <CompactProfileSelector
+          <ProfileFan
             profiles={profiles}
             activeProfileId={activeProfileId}
             switchingId={
@@ -1011,6 +1012,7 @@ function ConnectedView({
                 ? profileActions.activateMutation.variables ?? null
                 : null
             }
+            pending={profileActions.activateMutation.isPending}
             error={profileActions.switchError}
             notice={profileActions.profileNotice}
             onSelect={(profileId) => {
@@ -1018,7 +1020,6 @@ function ConnectedView({
               if (profileId === activeProfileId) return;
               profileActions.activateMutation.mutate(profileId);
             }}
-            onManageProfiles={() => setActiveTab("impostazioni")}
           />
 
           <HomeAlertsBanner
@@ -1115,6 +1116,10 @@ function ConnectedView({
               profileActions.setCreateProfileError(null);
               profileActions.setCreateDialogOpen(true);
             }}
+            onOpenIconPicker={(profile) => {
+              profileActions.setIconUpdateError(null);
+              profileActions.setIconPickerProfile(profile);
+            }}
             onOpenRename={(profile) => {
               profileActions.setRenameProfileError(null);
               profileActions.setRenamingProfile(profile);
@@ -1130,6 +1135,17 @@ function ConnectedView({
             onLinkStremio={(profileId, stremioProfiloId) => {
               void profileActions.handleLinkStremio(profileId, stremioProfiloId);
             }}
+          />
+
+          <ProfileIconPickerSheet
+            profile={profileActions.iconPickerProfile}
+            submitting={profileActions.iconUpdatePending}
+            error={profileActions.iconUpdateError}
+            onClose={() => {
+              profileActions.setIconPickerProfile(null);
+              profileActions.setIconUpdateError(null);
+            }}
+            onSelect={profileActions.handleSetProfileIcon}
           />
 
           <CreateProfileDialog

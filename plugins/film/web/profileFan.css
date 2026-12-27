@@ -1,0 +1,311 @@
+/*
+ * Selettore profili a ventaglio (Opzione D · Space Grotesk) e stili icone profilo in scala di grigi.
+ * Adatta fedelmente `opzione-d.html` usando solo le CSS variables semantiche di FuegoLAB.
+ */
+
+:root {
+  --fan-shadow: 0 2px 4px rgba(15, 17, 22, 0.08), 0 10px 22px -12px rgba(15, 17, 22, 0.26);
+  --fan-shadow-front: 0 3px 6px rgba(15, 17, 22, 0.1), 0 16px 34px -12px rgba(15, 17, 22, 0.34);
+  --profile-icon-filter: grayscale(1) brightness(1.12) contrast(0.92);
+  --profile-icon-opacity: 0.24;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([style*="color-scheme: light"]) {
+    --fan-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.62);
+    --fan-shadow-front: 0 4px 8px rgba(0, 0, 0, 0.38), 0 18px 36px -12px rgba(0, 0, 0, 0.74);
+    --profile-icon-filter: grayscale(1) brightness(1.6) contrast(0.88);
+    --profile-icon-opacity: 0.19;
+  }
+}
+
+:root[style*="color-scheme: dark"],
+[data-theme="dark"] {
+  --fan-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), 0 10px 24px -12px rgba(0, 0, 0, 0.62);
+  --fan-shadow-front: 0 4px 8px rgba(0, 0, 0, 0.38), 0 18px 36px -12px rgba(0, 0, 0, 0.74);
+  --profile-icon-filter: grayscale(1) brightness(1.6) contrast(0.88);
+  --profile-icon-opacity: 0.19;
+}
+
+.profile-carousel {
+  margin: 0 -16px;
+  overflow: hidden;
+}
+
+.profile-stage {
+  position: relative;
+  height: 156px;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -4px;
+}
+
+.profile-stage:active {
+  cursor: grabbing;
+}
+
+.profile-stage[data-single="true"] {
+  cursor: default;
+}
+
+.profile-stage[data-switching="true"] {
+  opacity: 0.84;
+}
+
+.profile-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 146px;
+  height: 104px;
+  margin: -52px 0 0 -73px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 12px 12px 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  color: var(--text-primary);
+  overflow: hidden;
+  box-shadow: var(--fan-shadow);
+  will-change: transform, opacity;
+  transform-origin: center center;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.profile-stage[data-single="true"] .profile-card {
+  cursor: default;
+}
+
+.profile-stage.is-animating .profile-card {
+  transition:
+    transform 260ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    opacity 260ms var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-color var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    box-shadow var(--motion-fast, 140ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.profile-card.is-front {
+  border-color: var(--border);
+  box-shadow: var(--fan-shadow-front);
+}
+
+.profile-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Watermark 92x92 a metà card destra (o sinistra per `.is-left`) con maschera sfumata */
+.profile-art {
+  position: absolute;
+  top: 50%;
+  right: -14px;
+  z-index: 0;
+  width: 92px;
+  height: 92px;
+  transform: translateY(-50%);
+  filter: var(--profile-icon-filter);
+  opacity: var(--profile-icon-opacity);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to left, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%);
+}
+
+.profile-card.is-left:not(.is-front) .profile-art {
+  right: auto;
+  left: -14px;
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to right, rgba(0, 0, 0, 1) 58%, rgba(0, 0, 0, 0) 100%);
+}
+
+.profile-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Nome profilo — Opzione D: Space Grotesk */
+.profile-name {
+  position: relative;
+  z-index: 1;
+  font-family: var(--font-profile, "Space Grotesk Variable", var(--font-sans));
+  font-size: 16.5px;
+  line-height: 1.12;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+  max-width: 72%;
+  text-align: left;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--motion-base, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.profile-name[data-long="true"] {
+  font-size: 15px;
+}
+
+.profile-card.is-front .profile-name {
+  opacity: 1;
+}
+
+/* Pallini indicatori: 6px visivi, 44x32px target accessibile + barra settle 500ms */
+.profile-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding-bottom: 2px;
+}
+
+.profile-dots[hidden] {
+  display: none;
+}
+
+.profile-dot {
+  width: 24px;
+  height: 32px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.profile-dot:disabled {
+  cursor: wait;
+}
+
+.profile-dot::before {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 32px;
+}
+
+.profile-dot .dot-pill {
+  position: relative;
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  overflow: hidden;
+  transition:
+    width var(--motion-base, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    background-color var(--motion-base, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1)),
+    border-radius var(--motion-base, 200ms) var(--ease-out, cubic-bezier(0.2, 0, 0, 1));
+}
+
+.profile-dot:hover .dot-pill {
+  background: var(--text-muted);
+}
+
+.profile-dot[data-active="true"] .dot-pill {
+  width: 18px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.profile-dot[data-pending="true"] .dot-pill {
+  width: 18px;
+  border-radius: 3px;
+  background: var(--border-strong);
+}
+
+.profile-dot .dot-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0;
+}
+
+.profile-dot[data-pending="true"] .dot-fill {
+  opacity: 1;
+  animation: profile-settle-fill 500ms linear forwards;
+}
+
+@keyframes profile-settle-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Tile icona profilo in Impostazioni e griglia Icon Picker (grayscale coerente col prototipo) */
+.profile-settings-icon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: var(--profile-icon-filter);
+  opacity: 0.88;
+}
+
+.profile-settings-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.profile-picker-icon {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  filter: var(--profile-icon-filter);
+  opacity: 0.82;
+}
+
+.profile-picker-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.profile-picker-btn:hover .profile-picker-icon,
+.profile-picker-btn[aria-pressed="true"] .profile-picker-icon {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .profile-stage.is-animating .profile-card,
+  .profile-card,
+  .profile-name,
+  .profile-dot .dot-pill {
+    transition: none !important;
+  }
+
+  .profile-dot[data-pending="true"] .dot-fill {
+    animation: none !important;
+    transform: scaleX(1);
+  }
+}

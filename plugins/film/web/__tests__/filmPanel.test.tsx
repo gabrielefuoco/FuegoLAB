@@ -67,16 +67,8 @@ function findButton(container: HTMLElement, label: string): HTMLButtonElement | 
   );
 }
 
-async function openProfileSheet(container: HTMLElement): Promise<HTMLElement> {
-  const trigger = container.querySelector(
-    '[data-testid="film-profile-selector"]',
-  ) as HTMLButtonElement | null;
-  if (!trigger) throw new Error("Selettore profilo compatto non trovato");
-  act(() => trigger.click());
-  await flush(40);
-  const dialog = document.body.querySelector('[role="dialog"]') as HTMLElement | null;
-  if (!dialog) throw new Error("Foglio cambio profilo non aperto");
-  return dialog;
+async function waitForFanSettle(ms = 560) {
+  await flush(ms);
 }
 
 async function openCatalogMenu(
@@ -230,13 +222,15 @@ describe("FilmPanelView", () => {
 
     expect(container.textContent).not.toContain("Collegato");
     expect(container.textContent).toContain("Anime");
-    expect(container.textContent).toContain("anime");
+    expect(container.textContent).toContain("Generale");
 
-    const sheet = await openProfileSheet(container);
-    expect(sheet.textContent).toContain("Generale");
-    expect(sheet.textContent).toContain("Anime");
-    expect(sheet.querySelector('[data-profile-id="p_ani"]')?.getAttribute("data-active")).toBe(
+    const fan = container.querySelector('[data-testid="film-profile-fan"]');
+    expect(fan).not.toBeNull();
+    expect(fan?.querySelector('[data-profile-id="p_ani"]')?.getAttribute("data-active")).toBe(
       "true",
+    );
+    expect(fan?.querySelector('[data-profile-id="p_gen"]')?.getAttribute("data-active")).toBe(
+      "false",
     );
   });
 
@@ -357,24 +351,17 @@ describe("FilmPanelView", () => {
     await flush();
 
     expect(container.textContent).toContain("Piccoli");
-    expect(container.textContent).toContain("bambini");
+    expect(container.textContent).toContain("Principale");
     expect(container.textContent).not.toContain("Collegato");
 
-    const sheet = await openProfileSheet(container);
-    expect(sheet.textContent).toContain("Principale");
-    expect(sheet.textContent).toContain("generale");
-    expect(sheet.textContent).toContain("Piccoli");
-    expect(sheet.textContent).toContain("bambini");
-    expect(sheet.querySelector('[data-profile-id="p1"]')?.getAttribute("data-active")).toBe(
+    const fan = container.querySelector('[data-testid="film-profile-fan"]');
+    expect(fan).not.toBeNull();
+    expect(fan?.querySelector('[data-profile-id="p1"]')?.getAttribute("data-active")).toBe(
       "false",
     );
-    expect(sheet.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
+    expect(fan?.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active")).toBe(
       "true",
     );
-    act(() => {
-      (sheet.querySelector('button[aria-label="Chiudi"]') as HTMLButtonElement | null)?.click();
-    });
-    await flush(30);
 
     // Disconnetti vive dentro la tab Impostazioni, non in Home.
     expect(findButton(container, "Disconnetti")).not.toBeDefined();
@@ -797,21 +784,24 @@ describe("FilmPanelView", () => {
     expect(container.textContent).not.toContain("Agente");
     expect(container.textContent).toContain("Timeout anteprima");
 
-    // Switch profilo via selettore compatto chiama POST /api/film/profili/attiva e ricarica Home
+    // Switch profilo via fan Opzione D (pallino + attesa 500ms) chiama POST /api/film/profili/attiva e ricarica Home
     const prevStateCalls = stateFetchCount;
     const prevRowsCalls = rowsFetchCount;
-    const sheet = await openProfileSheet(container);
-    const animeBtn = sheet.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement;
-    act(() => animeBtn.click());
-    await flush(80);
+    const dotP2 = container.querySelector(
+      '[data-dot-profile-id="p2"]',
+    ) as HTMLButtonElement;
+    expect(dotP2).not.toBeNull();
+    act(() => dotP2.click());
+    await waitForFanSettle();
+    await waitFor(() => switchCalls.length >= 1 && stateFetchCount > prevStateCalls);
 
     expect(switchCalls).toHaveLength(1);
     expect(switchCalls[0]?.body).toEqual({ profileId: "p2" });
     expect(stateFetchCount > prevStateCalls).toBe(true);
     expect(rowsFetchCount > prevRowsCalls).toBe(true);
     expect(
-      container.querySelector('[data-testid="film-profile-selector"]')?.textContent,
-    ).toContain("Anime");
+      container.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active"),
+    ).toBe("true");
     expect(container.textContent).toContain("Anime della sera");
     expect(container.textContent).toContain("La città incantata");
     expect(container.querySelector('[data-testid="film-home-alerts"]')).toBeNull();
@@ -2365,23 +2355,26 @@ describe("FilmPanelView — gestione profili-persona (ticket 12)", () => {
     expect(dialog).not.toBeNull();
 
     const nameInput = dialog.querySelector('input[name="profileName"]') as HTMLInputElement;
-    const emojiInput = dialog.querySelector('input[name="profileEmoji"]') as HTMLInputElement;
+    const popcornBtn = dialog.querySelector(
+      '[data-icon-key="popcorn"]',
+    ) as HTMLButtonElement;
+    expect(popcornBtn).not.toBeNull();
 
-    // Errore 409 nome duplicato
+    // Errore 409 nome duplicato (icona default: house)
     act(() => setInputValue(nameInput, "Generale"));
     act(() => findButton(dialog, "Crea profilo")!.click());
     await flush(60);
     expect(dialog.textContent).toContain("Esiste già un profilo con questo nome.");
 
-    // Creazione riuscita
+    // Creazione riuscita con icona selezionata dal picker (slug)
     act(() => setInputValue(nameInput, "Famiglia"));
-    act(() => setInputValue(emojiInput, "🍿"));
+    act(() => popcornBtn.click());
     act(() => findButton(dialog, "Crea profilo")!.click());
     await waitFor(() => container.textContent?.includes("Famiglia") ?? false);
 
     expect(createBodies).toEqual([
-      { nome: "Generale" },
-      { nome: "Famiglia", emoji: "🍿" },
+      { nome: "Generale", emoji: "house" },
+      { nome: "Famiglia", emoji: "popcorn" },
     ]);
     expect(container.textContent).toContain("senza home compilata");
   });
@@ -2739,16 +2732,16 @@ describe("FilmPanelView — struttura tre tab, scroll e header unico (ticket 07)
     expect(settingsPanel!.querySelector('[data-testid="film-connection-status"]')).not.toBeNull();
     expect(settingsPanel!.querySelector('[data-testid="film-snapshots-section"]')).toBeNull();
 
-    // Tornando a Home il selettore profilo compatto e il pannello Home restano visibili.
+    // Tornando a Home il selettore profili a ventaglio e il pannello Home restano visibili.
     act(() => tabs[0]!.click());
     await flush(40);
     expect(container.querySelector("#film-panel-home")).not.toBeNull();
-    expect(container.querySelector('[data-testid="film-profile-selector"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="film-profile-fan"]')).not.toBeNull();
   });
 });
 
 describe("FilmPanelView — Home minimale (ticket 08)", () => {
-  test("selettore profilo compatto mostra emoji/nome/tipo, permette cambio e rimanda a Impostazioni", async () => {
+  test("selettore profili a ventaglio mostra icone SVG senza emoji, cambia profilo dopo 500ms e non espone Gestisci profili", async () => {
     const switchCalls: unknown[] = [];
     let activeProfileId = "p1";
 
@@ -2824,32 +2817,35 @@ describe("FilmPanelView — Home minimale (ticket 08)", () => {
     );
     await flush(60);
 
-    const selector = container.querySelector(
-      '[data-testid="film-profile-selector"]',
-    ) as HTMLButtonElement;
-    expect(selector.textContent).toContain("🍿");
-    expect(selector.textContent).toContain("Cinema");
-    expect(selector.textContent).toContain("generale");
-    expect(selector.className).toContain("min-h-[44px]");
+    const fan = container.querySelector(
+      '[data-testid="film-profile-fan"]',
+    ) as HTMLElement;
+    expect(fan).not.toBeNull();
+    expect(fan.textContent).not.toContain("🍿");
+    expect(fan.textContent).toContain("Cinema");
+    expect(
+      fan.querySelector('[data-profile-id="p1"] [data-profile-icon="popcorn"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-testid="film-profile-selector"]')).toBeNull();
+    expect(fan.textContent).not.toContain("Gestisci profili");
 
-    // Cambio profilo tramite sheet
-    let sheet = await openProfileSheet(container);
-    act(() => {
-      (sheet.querySelector('[data-profile-id="p2"] button') as HTMLButtonElement).click();
-    });
-    await flush(60);
+    // Cambio profilo tramite pallino del ventaglio con settle 500ms
+    const dotP2 = fan.querySelector('[data-dot-profile-id="p2"]') as HTMLButtonElement;
+    expect(dotP2).not.toBeNull();
+    act(() => dotP2.click());
+    await flush(100);
+    expect(dotP2.getAttribute("data-pending")).toBe("true");
+    expect(switchCalls).toHaveLength(0);
+
+    await waitForFanSettle();
+    await waitFor(() => switchCalls.length >= 1);
     expect(switchCalls).toEqual([{ profileId: "p2" }]);
-    expect(selector.textContent).toContain("Anime");
-    expect(selector.textContent).toContain("anime");
-
-    // Voce «Gestisci profili» porta alla tab Impostazioni
-    sheet = await openProfileSheet(container);
-    const manageBtn = findButton(sheet, "Gestisci profili");
-    expect(manageBtn).toBeDefined();
-    act(() => manageBtn!.click());
-    await flush(40);
-    expect(container.querySelector("#film-panel-impostazioni")).not.toBeNull();
-    expect(findButton(container, "Nuovo profilo")).toBeDefined();
+    expect(
+      fan.querySelector('[data-profile-id="p2"]')?.getAttribute("data-active"),
+    ).toBe("true");
+    expect(
+      fan.querySelector('[data-testid="film-profile-live"]')?.textContent,
+    ).toContain("Anime");
   });
 
   test("riga minimale: tap target ≥44px su ⋯, niente chip Accesa/Motore, poster solo titolo, avviso solo quando serve", async () => {
@@ -3103,8 +3099,11 @@ describe("FilmPanelView — tab Impostazioni (ticket 10)", () => {
     const settings = container.querySelector("#film-panel-impostazioni") as HTMLElement;
     expect(settings).not.toBeNull();
 
-    // Profili con emoji, tipo sobrio e «Attivo».
-    expect(settings.textContent).toContain("🎬");
+    // Profili con icona SVG in scala di grigi (niente emoji), tipo sobrio e «Attivo».
+    expect(settings.textContent).not.toContain("🎬");
+    expect(
+      settings.querySelector('[data-profile-id="p_gen"] [data-profile-icon="film"]'),
+    ).not.toBeNull();
     expect(settings.textContent).toContain("Principale");
     expect(settings.textContent).toContain("generale");
     expect(settings.textContent).toContain("Attivo");

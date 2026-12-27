@@ -3,17 +3,15 @@ import type { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
-  Check,
-  ChevronDown,
   Compass,
   Copy,
   ExternalLink,
   Film,
   Loader2,
+  Palette,
   Pencil,
   Plus,
   RefreshCw,
-  Settings,
   Trash2,
   UserRound,
 } from "lucide-react";
@@ -26,7 +24,6 @@ import {
   IconButton,
   ListRow,
   QueryRetryState,
-  ResponsiveSheet,
 } from "@/core/ui";
 import type {
   FilmExploreDto,
@@ -48,6 +45,8 @@ import {
   yacaProfileTypeLabel,
 } from "./format";
 import { buildHomeCatalogList } from "./homeCatalogs";
+import { ProfileIconGraphic, profileIconKey } from "./profileIcons";
+import "./profileFan.css";
 
 export type CompileBannerState =
   | { phase: "idle" }
@@ -56,190 +55,6 @@ export type CompileBannerState =
   | { phase: "ok"; durataMs?: number }
   | { phase: "conflict"; message: string }
   | { phase: "error"; message: string };
-
-export interface CompactProfileSelectorProps {
-  profiles: FilmProfileDto[];
-  activeProfileId: string | null;
-  switchingId: string | null;
-  error: string | null;
-  notice: string | null;
-  onSelect: (profileId: string) => void;
-  onManageProfiles: () => void;
-}
-
-/**
- * Selettore profilo compatto per la Home minimale (ticket 08).
- * Mostra solo il profilo attivo (emoji opzionale + nome + tipo in `text-data`);
- * il tap apre un foglio responsivo per cambiare profilo o andare a Impostazioni.
- */
-export function CompactProfileSelector({
-  profiles,
-  activeProfileId,
-  switchingId,
-  error,
-  notice,
-  onSelect,
-  onManageProfiles,
-}: CompactProfileSelectorProps) {
-  const [open, setOpen] = useState(false);
-
-  const activeProfile =
-    profiles.find((p) =>
-      activeProfileId !== null ? p.id === activeProfileId : p.attivo,
-    ) ??
-    profiles[0] ??
-    null;
-
-  return (
-    <section className="space-y-2">
-      <button
-        type="button"
-        data-testid="film-profile-selector"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={t("film.profileSelectorAria")}
-        disabled={switchingId !== null}
-        onClick={() => setOpen(true)}
-        className="tap-target flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-subtle bg-surface px-3 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {activeProfile?.emoji ? (
-            <span aria-hidden="true" className="shrink-0 text-body">
-              {activeProfile.emoji}
-            </span>
-          ) : (
-            <UserRound
-              className="h-4 w-4 shrink-0 text-muted"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          )}
-          <span className="truncate text-body font-medium text-primary">
-            {activeProfile ? activeProfile.name : t("film.profilesEmpty")}
-          </span>
-          {activeProfile ? (
-            <span className="shrink-0 text-data text-muted">
-              {yacaProfileTypeLabel(activeProfile.tipo)}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {switchingId ? (
-            <Loader2
-              className="h-3.5 w-3.5 animate-spin text-muted"
-              aria-hidden="true"
-            />
-          ) : null}
-          <ChevronDown
-            className="h-4 w-4 text-muted"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-        </div>
-      </button>
-
-      {switchingId ? (
-        <p role="status" className="text-micro text-muted">
-          {t("film.profileSwitching")}
-        </p>
-      ) : null}
-
-      {notice ? (
-        <div
-          role="status"
-          className="border-l-2 border-accent pl-3 py-0.5 text-micro text-secondary"
-        >
-          {notice}
-        </div>
-      ) : null}
-
-      {error ? <ErrorBanner message={error} /> : null}
-
-      <ResponsiveSheet
-        open={open}
-        onClose={() => setOpen(false)}
-        title={t("film.profileSelectorTitle")}
-        footer={
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-[44px] w-full justify-start"
-            leadingIcon={<Settings className="h-4 w-4" strokeWidth={1.5} />}
-            onClick={() => {
-              setOpen(false);
-              onManageProfiles();
-            }}
-          >
-            {t("film.profileManageButton")}
-          </Button>
-        }
-      >
-        {profiles.length === 0 ? (
-          <p className="py-2 text-meta text-secondary">
-            {t("film.profilesEmpty")}
-          </p>
-        ) : (
-          <ul
-            className="divide-y divide-subtle"
-            aria-label={t("film.profilesTitle")}
-          >
-            {profiles.map((profile) => {
-              const isActive =
-                activeProfileId !== null
-                  ? profile.id === activeProfileId
-                  : profile.attivo;
-              return (
-                <li
-                  key={profile.id}
-                  data-profile-id={profile.id}
-                  data-active={isActive ? "true" : "false"}
-                >
-                  <button
-                    type="button"
-                    aria-pressed={isActive}
-                    disabled={switchingId !== null}
-                    onClick={() => {
-                      setOpen(false);
-                      onSelect(profile.id);
-                    }}
-                    className={
-                      isActive
-                        ? "tap-target flex min-h-[44px] w-full cursor-default items-center justify-between gap-2 rounded-control bg-accent-soft px-3 py-2 text-left transition-colors"
-                        : "tap-target flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-control px-3 py-2 text-left transition-colors hover:bg-elevated disabled:cursor-wait disabled:opacity-60"
-                    }
-                  >
-                    <div className="flex min-w-0 items-center gap-2">
-                      {profile.emoji ? (
-                        <span aria-hidden="true" className="shrink-0 text-body">
-                          {profile.emoji}
-                        </span>
-                      ) : null}
-                      <span className="truncate text-body font-medium text-primary">
-                        {profile.name}
-                      </span>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className="text-data text-muted">
-                        {yacaProfileTypeLabel(profile.tipo)}
-                      </span>
-                      {isActive ? (
-                        <Check
-                          className="h-4 w-4 text-accent"
-                          strokeWidth={1.75}
-                          aria-label={t("film.profileActive")}
-                        />
-                      ) : null}
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </ResponsiveSheet>
-    </section>
-  );
-}
 
 /**
  * Solo gli avvisi eccezionali della Home (compilazione in corso/esito/errore,
@@ -308,6 +123,7 @@ export interface ProfileSwitcherCardProps {
   linkingProfileId?: string | null;
   onSelect?: (profileId: string) => void;
   onOpenCreate: () => void;
+  onOpenIconPicker?: (profile: FilmProfileDto) => void;
   onOpenRename: (profile: FilmProfileDto) => void;
   onOpenDuplicate?: (profile: FilmProfileDto) => void;
   onOpenDelete: (profile: FilmProfileDto) => void;
@@ -315,10 +131,10 @@ export interface ProfileSwitcherCardProps {
 }
 
 /**
- * Elenco sobrio dei profili-persona per la tab Impostazioni (ticket 10).
- * Usa `ListRow` come Libri/Viaggi: emoji + nome, tipo in sottotitolo e «Attivo» discreto.
- * L'attivazione resta nel selettore compatto in Home; qui si gestiscono crea/rinomina/duplica/elimina
- * e (se account Stremio Supporters) il collegamento con i sotto-profili Stremio.
+ * Elenco sobrio dei profili-persona per la tab Impostazioni (Opzione D).
+ * Usa `ListRow` come Libri/Viaggi: icona SVG in scala di grigi (tile 28x28) + nome,
+ * tipo in sottotitolo e «Attivo» in `accent-ink`. Qui si gestiscono icona, duplica,
+ * rinomina, elimina e (se account Stremio Supporters) il collegamento ai sotto-profili.
  */
 export function ProfileSwitcherCard({
   profiles,
@@ -329,6 +145,7 @@ export function ProfileSwitcherCard({
   stremioProfiles = null,
   linkingProfileId = null,
   onOpenCreate,
+  onOpenIconPicker,
   onOpenRename,
   onOpenDuplicate,
   onOpenDelete,
@@ -398,6 +215,31 @@ export function ProfileSwitcherCard({
                 ? profile.id === activeProfileId
                 : profile.attivo;
             const typeLabel = yacaProfileTypeLabel(profile.tipo);
+            const iconKey = profileIconKey(profile);
+            const leadingTile = onOpenIconPicker ? (
+              <button
+                type="button"
+                data-testid={`film-profile-icon-tile-${profile.id}`}
+                disabled={switchingId !== null}
+                aria-label={t("film.profileIconButtonLabel", {
+                  nome: profile.name,
+                })}
+                onClick={() => onOpenIconPicker(profile)}
+                className="tap-target tap-target-square inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-control border border-transparent bg-elevated transition-colors hover:border-strong hover:bg-surface disabled:cursor-wait disabled:opacity-60"
+              >
+                <ProfileIconGraphic
+                  icon={iconKey}
+                  className="profile-settings-icon"
+                />
+              </button>
+            ) : (
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-elevated">
+                <ProfileIconGraphic
+                  icon={iconKey}
+                  className="profile-settings-icon"
+                />
+              </span>
+            );
             return (
               <li
                 key={profile.id}
@@ -406,19 +248,7 @@ export function ProfileSwitcherCard({
               >
                 <ListRow
                   className="border-b-0 px-0 py-2.5"
-                  leading={
-                    profile.emoji ? (
-                      <span aria-hidden="true" className="text-body">
-                        {profile.emoji}
-                      </span>
-                    ) : (
-                      <UserRound
-                        className="h-4 w-4 text-muted"
-                        strokeWidth={1.5}
-                        aria-hidden="true"
-                      />
-                    )
-                  }
+                  leading={leadingTile}
                   title={profile.name}
                   subtitle={
                     <span className="inline-flex items-center gap-1.5 text-data text-muted">
@@ -426,7 +256,7 @@ export function ProfileSwitcherCard({
                       {isActive ? (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-medium text-accent">
+                          <span className="font-medium text-accent-ink">
                             {t("film.profileActive")}
                           </span>
                         </>
@@ -435,6 +265,20 @@ export function ProfileSwitcherCard({
                   }
                   trailing={
                     <div className="flex items-center gap-1">
+                      {onOpenIconPicker ? (
+                        <IconButton
+                          size="sm"
+                          variant="ghost"
+                          disabled={switchingId !== null}
+                          data-testid={`film-profile-icon-btn-${profile.id}`}
+                          aria-label={t("film.profileIconButtonLabel", {
+                            nome: profile.name,
+                          })}
+                          onClick={() => onOpenIconPicker(profile)}
+                        >
+                          <Palette className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        </IconButton>
+                      ) : null}
                       {onOpenDuplicate ? (
                         <IconButton
                           size="sm"
@@ -445,7 +289,7 @@ export function ProfileSwitcherCard({
                           })}
                           onClick={() => onOpenDuplicate(profile)}
                         >
-                          <Copy className="h-3.5 w-3.5" />
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
                         </IconButton>
                       ) : null}
                       <IconButton
@@ -457,7 +301,7 @@ export function ProfileSwitcherCard({
                         })}
                         onClick={() => onOpenRename(profile)}
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
                       </IconButton>
                       <IconButton
                         size="sm"
@@ -468,7 +312,7 @@ export function ProfileSwitcherCard({
                         })}
                         onClick={() => onOpenDelete(profile)}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                       </IconButton>
                     </div>
                   }
