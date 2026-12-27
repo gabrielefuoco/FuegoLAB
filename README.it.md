@@ -10,7 +10,8 @@ Tailwind v4 sul client, una CLI `fuego` per far pilotare i domain service da age
 Apps di oggi: **Libri** (`books`), **Fitness** (`fitness`: palestra + dieta), **File**
 (`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore),
 **Studio** (`studio`: le lezioni come artefatti), **Media** (`media`: YouTube Music e video,
-due agenti e due pannelli).
+due agenti e due pannelli), **Viaggi** (`trips`: itinerari, giorni e tappe), **YACA**
+(`film`: cura della home di Stremio).
 Aggiungerne una quarta non richiede di toccare il Core — è il punto di tutta
 l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
 

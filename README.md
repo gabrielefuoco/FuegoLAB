@@ -10,7 +10,8 @@ Tailwind v4 PWA on the client, and a `fuego` CLI so external agents can drive th
 Today's apps: **Books** (`books`), **Fitness** (`fitness`: gym + diet), **Files**
 (`files`: editor with shell), **Briefing** (`briefing`: the Curator's morning briefing),
 **Studio** (`studio`: lessons as artifacts), **Media** (`media`: YouTube Music and video,
-two agents and two panels).
+two agents and two panels), **Viaggi** (`trips`: itineraries, days and stops), **YACA**
+(`film`: curating the Stremio home).
 Adding a fourth app does not require touching the Core — that is the whole point of the
 architecture, and it is what the [guide below](#adding-an-agent-the-plugin-mechanism) explains.
 
