@@ -465,3 +465,38 @@ AUTOMATION=off                       # on | off (default off → /api/v1/* rispo
 AUTOMATION_AGENTS=fitness/gym-coach,books/librarian
 AUTOMATION_REQUESTS_PER_HOUR=30      # per token; le letture non consumano
 ```
+
+## Servizi host per il Fitness VBT (ticket 257)
+
+La misura VBT con AirPods (`Misura` nel pannello Palestra) parla con due servizi **host** sul
+mate, non containerizzati in FuegoLAB: `airpods-bridge` (host, `127.0.0.1:8765` + tailnet `:8446`)
+e l'analyzer VBT (`/srv/airpods-vbt`, `VBT_LISTEN_HOST=172.22.0.1`, porta `8766`). Il container
+`fuegolab` li raggiunge via **gateway della rete Docker** (`172.22.0.1`, verificato con
+`docker network inspect fuegolab_default`): `host.docker.internal` non risolve nel container e
+`https://mate…:8446` va in timeout da lì, quindi niente `extra_hosts`/tailnet.
+
+Variabili in `/srv/fuegolab/.env` (600, righe LF; i token si allineano a mano da
+`/srv/airpods-bridge/.env` e `/srv/airpods-vbt/.env`, mai in repo/log/risposte):
+
+```
+AIRPODS_BRIDGE_URL=http://172.22.0.1:8765
+AIRPODS_BRIDGE_TOKEN=<AB_TOKEN del bridge>
+VBT_ANALYZER_URL=http://172.22.0.1:8766
+VBT_ANALYZER_TOKEN=<VBT_ANALYZER_TOKEN dell'analyzer>
+# VBT_DATA_DIR=/app/data/vbt   (default: DATA_DIR/vbt, dentro il volume ./data, nessun TTL)
+```
+
+Se la rete Docker viene ricreata con un'altra subnet, il gateway cambia: aggiornare i due URL
+in `.env` e `VBT_LISTEN_HOST` sul mate, e ripetere lo smoke. Dopo ogni deploy verificare dal
+container:
+
+```
+docker exec fuegolab bun -e '
+const b=process.env, h={headers:{Authorization:"Bearer "+b.AIRPODS_BRIDGE_TOKEN}};
+console.log((await fetch(b.AIRPODS_BRIDGE_URL+"/status",h)).status,
+            (await fetch(b.VBT_ANALYZER_URL+"/health")).status)'
+```
+
+Atteso `200 200` (`bridge /status` senza token risponde 401: è la prova che il bind c'è).
+La directory `/app/data/vbt` deve essere scrivibile dall'utente `bun` (uid 1000): il servizio
+la crea, oppure `mkdir -p /srv/fuegolab/data/vbt && chown 1000:1000 …`.
