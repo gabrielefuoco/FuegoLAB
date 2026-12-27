@@ -227,7 +227,10 @@ export interface ExploreSectionProps {
   compileBannerNode?: ReactNode;
   onActivate: (entry: FilmExploreEntryDto) => void;
   onRetry: () => void;
-  onOpenDetail?: (card: FilmPreviewCardDto) => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+  ) => void;
 }
 
 /**
@@ -591,7 +594,12 @@ export function ExploreSection({
                 onVisible={requestPreview}
                 onActivate={() => onActivate(entry)}
                 onRetryPreview={() => requestPreview(entry, { force: true })}
-                onOpenDetail={onOpenDetail}
+                onOpenDetail={
+                  onOpenDetail
+                    ? (card, trigger) =>
+                        onOpenDetail(card, { entry, trigger })
+                    : undefined
+                }
               />
             ))}
           </div>

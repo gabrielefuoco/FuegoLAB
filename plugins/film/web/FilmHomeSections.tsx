@@ -838,7 +838,10 @@ export interface HomeCatalogsSectionProps {
   onRetryExplore: () => void;
   onRetryRows: () => void;
   onGoToExplore?: () => void;
-  onOpenDetail?: (card: FilmPreviewCardDto) => void;
+  onOpenDetail?: (
+    card: FilmPreviewCardDto,
+    context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+  ) => void;
 }
 
 /**
@@ -1016,7 +1019,11 @@ export function HomeCatalogsSection({
                 onMove={(dir) => onMoveCatalog(item.id, dir)}
                 onToggleOff={() => onToggleRow(row, false)}
                 onHide={() => onHideRow(row)}
-                onOpenDetail={onOpenDetail}
+                onOpenDetail={
+                  onOpenDetail
+                    ? (card, trigger) => onOpenDetail(card, { trigger })
+                    : undefined
+                }
               />
             );
           }
@@ -1040,7 +1047,12 @@ export function HomeCatalogsSection({
               onToggleOff={() => onToggleCatalogOff(item.entry)}
               onVisible={requestPreview}
               onRetryPreview={() => requestPreview(item.entry, { force: true })}
-              onOpenDetail={onOpenDetail}
+              onOpenDetail={
+                onOpenDetail
+                  ? (card, trigger) =>
+                      onOpenDetail(card, { entry: item.entry, trigger })
+                  : undefined
+              }
             />
           );
         })}

@@ -40,6 +40,7 @@ import {
   type FilmExploreEntryDto,
   type FilmHydratedRowDto,
   type FilmInstallDto,
+  type FilmPreviewCardDto,
   type FilmProfilesDto,
   type FilmRowsDto,
   type FilmStateDto,
@@ -74,6 +75,7 @@ import {
 import { ProfileFan } from "./ProfileFan";
 import { ProfileIconPickerSheet } from "./ProfileIconPicker";
 import { OnboardingForm } from "./OnboardingForm";
+import { MediaDetail, type MediaDetailSelection } from "./MediaDetail";
 import {
   CreateProfileDialog,
   DeleteProfileDialog,
@@ -188,6 +190,7 @@ export function FilmPanelView({
   const [notice, setNotice] = useState<string | null>(null);
   const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [disconnecting, setDisconnecting] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const statusQuery = useQuery<FilmStatusDto>({
     queryKey: keys.status,
@@ -228,6 +231,7 @@ export function FilmPanelView({
   // Niente `SectionHeader` interno perché il `PanelHeader` del Core mostra già «YACA».
   return (
     <div
+      ref={scrollContainerRef}
       data-testid="film-panel-scroll"
       className="scroll-slim min-h-0 flex-1 overflow-y-auto bg-canvas"
     >
@@ -337,6 +341,7 @@ export function FilmPanelView({
             isOwner={isOwner}
             disconnecting={disconnecting}
             onDisconnect={() => void handleDisconnect()}
+            scrollContainerRef={scrollContainerRef}
           />
         ) : null}
       </div>
@@ -354,6 +359,7 @@ interface ConnectedViewProps {
   isOwner: boolean;
   disconnecting: boolean;
   onDisconnect: () => void;
+  scrollContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
 function ConnectedView({
@@ -366,12 +372,18 @@ function ConnectedView({
   isOwner,
   disconnecting,
   onDisconnect,
+  scrollContainerRef,
 }: ConnectedViewProps) {
   const queryClient = useQueryClient();
   const keys = useMemo(() => filmKeys(userId, instanceId), [userId, instanceId]);
   const [activeTab, setActiveTab] = useState<FilmPanelTab>("home");
   const prevTabRef = useRef<FilmPanelTab>(activeTab);
   const [installOpen, setInstallOpen] = useState(false);
+  const [detailSelection, setDetailSelection] =
+    useState<MediaDetailSelection | null>(null);
+  const detailReturnScrollRef = useRef(0);
+  const detailReturnTabRef = useRef<FilmPanelTab>("home");
+  const detailReturnTriggerRef = useRef<HTMLElement | null>(null);
 
   const [optimisticRows, setOptimisticRows] = useState<FilmHydratedRowDto[] | null>(
     null,
@@ -458,6 +470,8 @@ function ConnectedView({
   useEffect(() => {
     if (prevTabRef.current === activeTab) return;
     prevTabRef.current = activeTab;
+    setDetailSelection(null);
+    detailReturnTriggerRef.current = null;
     void invalidateFilmQueries(queryClient, keys, { skipFetching: true });
   }, [activeTab, keys, queryClient]);
 
@@ -555,6 +569,8 @@ function ConnectedView({
     setExploreResetNonce((n) => n + 1);
     setRowRenameErrors({});
     setCompileBanner({ phase: "idle" });
+    setDetailSelection(null);
+    detailReturnTriggerRef.current = null;
   }, [
     applyOptimisticExplore,
     applyOptimisticRows,
@@ -971,6 +987,72 @@ function ConnectedView({
     [applyOptimisticExplore, enqueueCureWrite, exploreQuery.data],
   );
 
+  const handleOpenDetail = useCallback(
+    (
+      card: FilmPreviewCardDto,
+      context: { entry?: FilmExploreEntryDto; trigger?: HTMLElement | null },
+    ) => {
+      const cardId = card.id?.trim();
+      if (!cardId) return;
+      detailReturnTabRef.current = activeTab;
+      detailReturnScrollRef.current = scrollContainerRef.current?.scrollTop ?? 0;
+      detailReturnTriggerRef.current =
+        context.trigger ??
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null);
+      const medium: "movie" | "series" =
+        card.type === "series" ? "series" : "movie";
+      setDetailSelection({
+        id: cardId,
+        medium,
+        card,
+        ...(context.entry ? { entry: context.entry } : {}),
+      });
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = 0;
+      }
+    },
+    [activeTab, scrollContainerRef],
+  );
+
+  const handleCloseDetail = useCallback(() => {
+    const returnScroll = detailReturnScrollRef.current;
+    const returnTab = detailReturnTabRef.current;
+    const returnTrigger = detailReturnTriggerRef.current;
+    detailReturnTriggerRef.current = null;
+    setDetailSelection(null);
+    setActiveTab(returnTab);
+    requestAnimationFrame(() => {
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = returnScroll;
+      }
+      if (returnTrigger && returnTrigger.isConnected) {
+        returnTrigger.focus({ preventScroll: true });
+      }
+    });
+  }, [scrollContainerRef]);
+
+  useEffect(() => {
+    if (!detailSelection) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      handleCloseDetail();
+    };
+    // Capture su window: `shadcn/dialog.tsx` registra `useCaptureEscape` con `stopPropagation`
+    // anche sui fogli montati chiusi, quindi in bubbling `Escape` non arriverebbe mai qui.
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [detailSelection, handleCloseDetail]);
+
   const profileActions = useFilmProfileActions({
     instanceId,
     userId,
@@ -988,14 +1070,23 @@ function ConnectedView({
 
   return (
     <div className="space-y-4">
-      <UnderlineTabs
-        items={tabItems}
-        value={activeTab}
-        onChange={setActiveTab}
-        ariaLabel={t("film.tabsAriaLabel")}
-        tabId={(id) => `film-tab-${id}`}
-        panelId={(id) => `film-panel-${id}`}
-      />
+      {detailSelection ? (
+        <MediaDetail
+          instanceId={instanceId}
+          selection={detailSelection}
+          onBack={handleCloseDetail}
+        />
+      ) : null}
+
+      <div hidden={detailSelection !== null} className="space-y-4">
+        <UnderlineTabs
+          items={tabItems}
+          value={activeTab}
+          onChange={setActiveTab}
+          ariaLabel={t("film.tabsAriaLabel")}
+          tabId={(id) => `film-tab-${id}`}
+          panelId={(id) => `film-panel-${id}`}
+        />
 
       {activeTab === "home" ? (
         <div
@@ -1066,6 +1157,7 @@ function ConnectedView({
             onRetryExplore={() => void exploreQuery.refetch({ cancelRefetch: false })}
             onRetryRows={() => void rowsQuery.refetch({ cancelRefetch: false })}
             onGoToExplore={() => setActiveTab("esplora")}
+            onOpenDetail={handleOpenDetail}
           />
         </div>
       ) : activeTab === "esplora" ? (
@@ -1091,6 +1183,7 @@ function ConnectedView({
             }
             onActivate={handleActivateExplore}
             onRetry={() => void exploreQuery.refetch({ cancelRefetch: false })}
+            onOpenDetail={handleOpenDetail}
           />
         </div>
       ) : (
@@ -1256,6 +1349,7 @@ function ConnectedView({
           ) : null}
         </div>
       )}
+      </div>
     </div>
   );
 }

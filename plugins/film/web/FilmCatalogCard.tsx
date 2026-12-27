@@ -77,7 +77,7 @@ export interface FilmCatalogCardProps {
   onVisible?: (entry: FilmExploreEntryDto) => void;
   onRetryPreview?: () => void;
   // Comune:
-  onOpenDetail?: (card: FilmPreviewCardDto) => void;
+  onOpenDetail?: (card: FilmPreviewCardDto, trigger: HTMLElement | null) => void;
 }
 
 function hashSeed(input: string): number {
@@ -102,7 +102,7 @@ function PosterCardButton({
   onOpenDetail,
 }: {
   card: FilmPreviewCardDto;
-  onOpenDetail?: (card: FilmPreviewCardDto) => void;
+  onOpenDetail?: (card: FilmPreviewCardDto, trigger: HTMLElement | null) => void;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const title = card.titolo?.trim() || t("film.rowUntitled");
@@ -118,7 +118,7 @@ function PosterCardButton({
       type="button"
       data-card-id={card.id}
       aria-label={t("film.catalogPosterOpenAria", { titolo: title })}
-      onClick={() => onOpenDetail?.(card)}
+      onClick={(event) => onOpenDetail?.(card, event.currentTarget)}
       className="group flex min-w-0 cursor-pointer flex-col gap-1.5 text-left transition-opacity duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:opacity-85 active:opacity-75"
     >
       <span
@@ -159,7 +159,7 @@ function PosterGrid({
 }: {
   cards: readonly FilmPreviewCardDto[];
   testId?: string;
-  onOpenDetail?: (card: FilmPreviewCardDto) => void;
+  onOpenDetail?: (card: FilmPreviewCardDto, trigger: HTMLElement | null) => void;
 }) {
   const visibleCards = cards.slice(0, EXPLORE_PREVIEW_LIMIT);
   return (
