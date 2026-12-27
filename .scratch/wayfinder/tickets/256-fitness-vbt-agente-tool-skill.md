@@ -2,12 +2,12 @@
 id: 256
 title: "Fitness VBT: l’agente gym-coach legge i referti e può rianalizzare (tool + skill)"
 label: wayfinder:task
-status: open
+status: closed
 assignee: agy
 blocked_by: [254]
 milestone: M20
 created: 2026-12-27
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -107,3 +107,18 @@ Nessun tool di start/stop cattura in MVP (la misura si avvia da `Misura` nella P
 - Agente che usa `reanalyze` per “aggiustare” il risultato: la skill deve dire che è un what-if
   e che il valore di riferimento resta lo snapshot `capture`.
 - Whitelist parametri: non esporre opzioni interne dell’analyzer; solo quelle del contratto.
+
+## Resolution
+
+Chiuso il 2026-12-27. Tre tool del coach in `gymTools.ts` (`gym_vbt_list_captures`,
+`gym_vbt_get_analysis`, `gym_vbt_reanalyze`) con label in `GYM_TOOL_LABELS`, `toolNames` e
+`vbtService` iniettato in `FitnessToolsDeps`; helper di sola lettura `listCaptureReports` e
+`getCaptureReport` in `vbtService` (solo snapshot `source:"capture"`, serie utente collegata,
+`reanalyzeCount`, nessun campo interno). `get_analysis` legge il precalcolato senza chiamare
+l'analyzer; `reanalyze` passa solo la whitelist (`heightCm`, `loadKg`, `romMode` `auto|displacement|projection|gyro`,
+`smoothHz`, `exercise` tra i sei) e salva nuova snapshot `reanalyze` con `diffVsCapture`, senza
+toccare serie né snapshot `capture` né CSV. Output compatti (`textResult`), tabella rep
+troncata oltre 30 (prime/ultime 15 con nota), ROM azzerato quando non affidabile. Skill
+`palestra` con sezione "Misura VBT (AirPods)" e riga nel prompt del coach. Test
+`vbtTools.test.ts` (5) + elenchi/label/skill aggiornati. Verifica: typecheck 0,
+`bun test plugins/fitness` 149 pass. Nessun tool start/stop in chat.
