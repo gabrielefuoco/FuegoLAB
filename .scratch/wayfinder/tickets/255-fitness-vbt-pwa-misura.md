@@ -75,7 +75,9 @@ su telefono occupa il pannello), con:
   intestazione `Referto serie N`, kicker esercizio/peso, titolo `X rep rilevate`, sottotitolo
   che spiega la correzione;
   strip metriche a 4 colonne con hairline (Rep sistema, RPE base + personale se presente, ROM
-  medio cm, MCV media m/s + VL %); note deterministiche dal server;
+  medio cm **solo se `romReliable`**, altrimenti `ROM —` senza cm; MCV media m/s + VL %); note
+  deterministiche dal server (inclusa la nota sul `romFallback`/`romSource` se ROM non
+  affidabile; niente cm nella colonna ROM della tabella per rep se non affidabile);
   sezione `La tua serie`: stepper reps (default = reps sistema) e RPE (default = RPE del draft
   corrente/target), con testo `Sistema: X` / `personale Y su N serie`; se diversi mostra la
   frase di conservazione entrambi (nessun badge; niente sovrascrittura); tabella per rep

@@ -70,6 +70,7 @@ Default concordati (se non obiettati):
 - **Skill da consultare**: `tdd`, `ponytail`, `impeccable` (allineamento DESIGN.md), `matebook`
   (deploy).
 - **Handoff operativo per chi lavora in FuegoLAB**: [handoff-vbt-palestra.md](handoff-vbt-palestra.md) — decisioni, prototipo, riferimenti `airpods-vbt`/bridge, deploy e rischi.
+- **Risposte alle domande di FuegoLAB**: [risposta-handoff-vbt-palestra-replica.md](risposta-handoff-vbt-palestra-replica.md) — rete gateway `172.22.0.1`, ROM non affidabile, timer 120 s, coda 2 s, dipendenze.
 
 ## I ticket aperti
 - [Fitness VBT: schema, tipi condivisi e mappatura esercizio → profilo movimento](tickets/253-fitness-vbt-schema-tipi-mappatura.md) — M20.

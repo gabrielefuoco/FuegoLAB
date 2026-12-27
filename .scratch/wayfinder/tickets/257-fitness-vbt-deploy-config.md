@@ -31,16 +31,19 @@ Dipende dal servizio analyzer host di `airpods-vbt` (ticket `airpods-vbt/.scratc
 
 ### 1. Configurazione applicativa
 - Aggiungere e documentare in `.env.example` (senza segreti):
-  - `AIRPODS_BRIDGE_URL` (es. `http://host.docker.internal:8765` o URL/IP verificato),
+  - `AIRPODS_BRIDGE_URL=http://172.22.0.1:8765` (gateway Docker `fuegolab_default`; il bridge
+    viene esposto lì lato `airpods-vbt`, verificare `/health` dal container),
   - `AIRPODS_BRIDGE_TOKEN`,
-  - `VBT_ANALYZER_URL` (es. `http://host.docker.internal:8766`),
+  - `VBT_ANALYZER_URL=http://172.22.0.1:8766` (**già deployato** lì, `/health` verificato dal
+    container),
   - `VBT_ANALYZER_TOKEN`,
   - `VBT_DATA_DIR` opzionale (default `DATA_DIR/vbt` / `/app/data/vbt`).
-- `docker-compose.yml`: rendere l’host raggiungibile dal container (es.
-  `extra_hosts: ["host.docker.internal:host-gateway"]`); se l’analyzer/receiver non sono
-  raggiungibili da lì, usare l’indirizzo del host/tailnet documentato e verificare che i servizi
-  host ascoltino sull’interfaccia giusta (coordinare con il ticket analyzer 03). Non esporre
-  nuove porte su Internet; il traffico resta tailnet/container→host con Bearer.
+- `docker-compose.yml`: **niente `extra_hosts`/tailnet** — nel container `host.docker.internal`
+  non risolve e `https://mate...:8446` va in timeout; si usa direttamente il gateway
+  `172.22.0.1` (verificato con `docker network inspect fuegolab_default`). Se la rete Docker
+  viene ricreata con un'altra subnet, aggiornare l'IP nei due URL e il bind
+  `VBT_LISTEN_HOST` sul mate. Non esporre nuove porte su Internet; il traffico resta
+  container→gateway host con Bearer.
 - Verificare che i token non compaiano in log, risposte API, bundle web o `docker inspect` in
   chiaro più del necessario (env del container accettata come esistente; non stamparli).
 - Garantire la directory archivio `/app/data/vbt` (creata dal servizio, owner `bun`/uid 1000,

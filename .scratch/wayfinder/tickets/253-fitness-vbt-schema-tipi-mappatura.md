@@ -83,8 +83,9 @@ valori ammessi i sei profili o `null`).
 - `CreateExerciseRequest/UpdateExerciseRequest/CreateVariantRequest` accettano `vbtProfile?`;
 - `VbtCapturePhase` (`connecting|ready|live|closing|analyzing|result|error|cancelled`),
   `VbtCaptureDto`, `VbtLiveStatusDto` (`reps`, `hz`, `phase`, …), `VbtAnalysisDto` (params,
-  `systemReps`, `rpeBase`, `rpePersonal`, `romAvgCm`, `mcvAvgMs`, `vlPct`, `reps[]`,
-  `notes[]`, `quality`/flag, `analysisId`, `createdAt`), `VbtSetSummaryDto` per la riga serie;
+  `systemReps`, `rpeBase`, `rpePersonal`, `romAvgCm` (nullable se non affidabile), `romReliable`,
+  `romFallback`, `romSource`, `mcvAvgMs`, `vlPct`, `reps[]`, `notes[]`, `quality`/flag,
+  `analysisId`, `createdAt`), `VbtSetSummaryDto` per la riga serie;
 - `LogSetRequest.vbtCaptureId?: string`, `WorkoutSetDto.vbt?: VbtSetSummaryDto | null`.
 
 ### 4. Service/types plumbing minimo

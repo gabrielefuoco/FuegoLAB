@@ -52,7 +52,11 @@ Default concordati:
 - `Misura` solo con profilo VBT + `heightCm` nel profilo fitness + bridge online + nessun capture
   attivo; altrimenti spento con motivo.
 - **Coda 2 s**, **timeout massimo 120 s**; timer e stato sul server; PWA con Wake Lock; se chiudi
-  la PWA il server chiude comunque coda e analisi.
+  la PWA il server chiude comunque coda e analisi. Se il timer scade durante la serie: analisi
+  del CSV parziale + nota “cattura interrotta al limite di 120 s” (`timed_out`); se scade senza
+  dati: errore “nessun segnale entro 120 s”.
+- **ROM non affidabile** (`rom_reliable: false` o altezza mancante in rianalisi): niente cm
+  presentati come misurati (`ROM —`), solo velocità/VL e nota con `rom_fallback`/`rom_source`.
 - **CSV** copiato in `/app/data/vbt/` (dentro il volume `./data`), nessun TTL.
 - **Sistema vs utente**: snapshot sistema immutabile; correzioni utente nella serie; nessuna
   sovrascrittura. Note deterministiche dal JSON (no LLM).
@@ -133,19 +137,20 @@ multi-istanza la misura userebbe la Palestra di default. Il repo sul mate è una
 
 ## 5. L’altro lato: `airpods-vbt` e il servizio analyzer
 
-Repo: `C:\Users\gabri\APP\airpods-vbt` (master stabile `4a27629` prima di questi lavori; ora ci
-sono file non committati in `.scratch/vbt-service/` e il prototipo).
+Repo: `C:\Users\gabri\APP\airpods-vbt` (master `9f12925`; `.scratch/vbt-service/` + prototipo
+committati in `c184376`).
 
-**Stato**: il servizio analyzer **non è ancora implementato**. I ticket del suo lato sono in
-`.scratch/vbt-service/`:
+**Stato**: il servizio analyzer **è implementato e già deployato sul mate**; il contratto è in
+`airpods-vbt/docs/VBT-ANALYZER.md`. Ticket del suo lato in `.scratch/vbt-service/`:
 
 - `spec.md` — contesto, decisioni, regole comuni, fuori scope
-- `issues/01-servizio-http-analyzer.md` — contratto HTTP + `tools/vbt_analyzer.py` (stdlib)
-- `issues/02-parita-live-prestazioni.md` — parità CLI/analyze, live/mark/Hz, performance
-- `issues/03-deploy-mate-smoke.md` — systemd `/srv/airpods-vbt`, venv, token, smoke dal container
+- `issues/01-servizio-http-analyzer.md` — **done** (servizio `tools/vbt_analyzer.py`, test,
+  contratto; merge `11ccdb1`)
+- `issues/02-parita-live-prestazioni.md` — parità CLI/analyze, live/mark/Hz, performance (in corso)
+- `issues/03-deploy-mate-smoke.md` — **done** (systemd `/srv/airpods-vbt`, venv, token, smoke dal
+  container; merge `9f12925`)
 
-**Contratto HTTP previsto** (dettaglio definitivo in `airpods-vbt/docs/VBT-ANALYZER.md`, che
-nascerà col ticket 01):
+**Contratto HTTP** (fonte unica: `airpods-vbt/docs/VBT-ANALYZER.md`):
 - auth `Authorization: Bearer <VBT_ANALYZER_TOKEN>` su tutto tranne `/health`;
 - `GET /health`;
 - `POST /v1/analyze` body JSON `{csv, exercise?, height_cm?, load_kg?, rom_mode?, smooth_hz?}`
@@ -203,13 +208,18 @@ Il **bridge** non si tocca: API note in `C:\Users\gabri\APP\airpods-bridge\serve
   automatica con `VACUUM INTO` pre-migrate. Deploy = copia tar/build immagine (non git pull).
 - Bridge: servizio host `/srv/airpods-bridge`, porta `8765`, dati
   `/srv/airpods-bridge/data/sessions/`, token in `/srv/airpods-bridge/.env`.
-- Analyzer (da deployare col ticket 03 dell’altro repo): `/srv/airpods-vbt`, porta prevista
-  `8766`, token in `/srv/airpods-vbt/.env`, legge i CSV del bridge.
-- Container FuegoLAB → servizi host: serve `extra_hosts` (`host.docker.internal:host-gateway`) e
-  che i servizi host ascoltino sull’interfaccia giusta (o URL tailnet). Token da allineare a mano
-  nei tre `.env`; **mai** in repo, log, risposte client o bundle web. Variabili FuegoLAB da
-  documentare in `.env.example`: `AIRPODS_BRIDGE_URL`, `AIRPODS_BRIDGE_TOKEN`,
-  `VBT_ANALYZER_URL`, `VBT_ANALYZER_TOKEN`, `VBT_DATA_DIR?`.
+- Analyzer **già deployato** (ticket 03 chiuso): `/srv/airpods-vbt`, bind
+  `172.22.0.1:8766` (gateway rete Docker `fuegolab_default`), token in `/srv/airpods-vbt/.env`,
+  legge i CSV del bridge. `/health` verificato dal container `fuegolab`; `/v1/analyze`
+  autenticato verificato sulla sessione reale `20261225_194748_timer`.
+- Container FuegoLAB → servizi host: **usare l’IP del gateway `172.22.0.1`** (Tailnet HTTPS dal
+  container va in timeout; `host.docker.internal` non risolve). Analyser:
+  `http://172.22.0.1:8766`. Bridge: `http://172.22.0.1:8765` (esposizione sul gateway lato
+  `airpods-vbt`/bridge, intervento nostro; oggi il receiver ascolta solo 127.0.0.1:8765).
+  Token da allineare a mano nei `.env`; **mai** in repo, log, risposte client o bundle web.
+  Variabili FuegoLAB in `.env.example`: `AIRPODS_BRIDGE_URL`, `AIRPODS_BRIDGE_TOKEN`,
+  `VBT_ANALYZER_URL`, `VBT_ANALYZER_TOKEN`, `VBT_DATA_DIR?`. Se la rete Docker viene ricreata
+  con altra subnet, aggiornare bind analyzer e URL (gateway da `docker network inspect`).
 - Il prossimo deploy FuegoLAB include migration `0031_fitness_vbt` e build web; verificare
   backup pre-migrate e raggiungibilità con curl dal container.
 

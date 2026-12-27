@@ -4,7 +4,7 @@ title: "Fitness VBT: calibrazione RPE personale dalle serie misurate"
 label: wayfinder:task
 status: open
 assignee: null
-blocked_by: [254, 255]
+blocked_by: [255]
 milestone: M21
 created: 2026-12-27
 closed: null

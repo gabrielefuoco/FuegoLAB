@@ -95,7 +95,10 @@ dell’istanza; i segreti restano lato server).
 - `POST /api/fitness/vbt/captures/:id/cancel` (o `DELETE`): ferma stream se attivo, libera il
   lock, marca `cancelled`; non analizza né elimina snapshot già creati.
 - Timeout massimo cattura 120 s: allo scadere il server esegue da solo lo stesso giro di
-  `terminate` (senza intervento PWA) e produce il referto; la PWA può riprenderlo con GET.
+  `terminate` (senza intervento PWA). Se ci sono dati/rep: fase `result` con nota deterministica
+  “cattura interrotta al limite di 120 s” e flag `timed_out` nel DTO; CSV archiviato. Se è scaduta
+  in `connecting` senza righe: fase `error` con messaggio “nessun segnale entro 120 s” e
+  `Riprova`; CSV vuoto archiviato comunque. La PWA può riprendere lo stato con GET.
 - `POST /api/fitness/vbt/captures/:id/reanalyze` (per l’agente, può essere solo servizio+tools
   nel ticket 256, ma prevedere qui il metodo di servizio): carica il CSV archiviato, chiama
   `/v1/analyze` con parametri ammessi (`height_cm`, `load_kg`, `rom_mode`, `smooth_hz`, e
