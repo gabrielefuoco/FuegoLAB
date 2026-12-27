@@ -20,9 +20,15 @@ import {
 import { t } from "@/core/i18n/strings.it";
 import type { FilmProfileDto, FilmStremioProfilesDto, YacaProfileTipo } from "./api";
 import { yacaProfileTypeLabel } from "./format";
+import { ProfileIconPickerGrid } from "./ProfileIconPicker";
+import {
+  DEFAULT_PROFILE_ICON,
+  ProfileIconGraphic,
+  profileIconKey,
+  type ProfileIconKey,
+} from "./profileIcons";
 
 const PROFILE_NAME_MAX = 40;
-const PROFILE_EMOJI_MAX = 8;
 
 function profileDeleteLosses(): string[] {
   return [
@@ -40,7 +46,7 @@ export interface CreateProfileDialogProps {
   onSubmit: (values: { nome: string; emoji?: string }) => Promise<boolean>;
 }
 
-/** Dialogo di creazione profilo-persona (solo nome ed emoji opzionale; niente cambio tipo). */
+/** Dialogo di creazione profilo-persona (nome + icona dal picker; niente emoji libere o cambio tipo). */
 export function CreateProfileDialog({
   open,
   submitting,
@@ -49,13 +55,13 @@ export function CreateProfileDialog({
   onSubmit,
 }: CreateProfileDialogProps) {
   const [nome, setNome] = useState("");
-  const [emoji, setEmoji] = useState("");
+  const [icon, setIcon] = useState<ProfileIconKey>(DEFAULT_PROFILE_ICON);
   const [localError, setLocalError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setNome("");
-      setEmoji("");
+      setIcon(DEFAULT_PROFILE_ICON);
       setLocalError(null);
     }
   }, [open]);
@@ -73,10 +79,9 @@ export function CreateProfileDialog({
       return;
     }
     setLocalError(null);
-    const trimmedEmoji = emoji.trim().slice(0, PROFILE_EMOJI_MAX);
     const ok = await onSubmit({
       nome: trimmed,
-      ...(trimmedEmoji ? { emoji: trimmedEmoji } : {}),
+      emoji: icon,
     });
     if (ok) onClose();
   };
@@ -114,15 +119,16 @@ export function CreateProfileDialog({
               if (localError) setLocalError(null);
             }}
           />
-          <FieldInput
-            name="profileEmoji"
-            label={t("film.profileEmojiLabel")}
-            placeholder={t("film.profileEmojiPlaceholder")}
-            value={emoji}
-            maxLength={PROFILE_EMOJI_MAX}
-            disabled={submitting}
-            onChange={(e) => setEmoji(e.target.value)}
-          />
+          <div className="space-y-1.5">
+            <span className="block text-meta font-medium text-secondary">
+              {t("film.profileIconLabel")}
+            </span>
+            <ProfileIconPickerGrid
+              value={icon}
+              disabled={submitting}
+              onChange={setIcon}
+            />
+          </div>
 
           {displayError ? <ErrorBanner message={displayError} /> : null}
 
@@ -312,11 +318,12 @@ export function DeleteProfileDialog({
         {profile ? (
           <div className="mt-3 space-y-3">
             <div className="flex flex-wrap items-center gap-2 py-1">
-              {profile.emoji ? (
-                <span aria-hidden="true" className="text-body">
-                  {profile.emoji}
-                </span>
-              ) : null}
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-elevated">
+                <ProfileIconGraphic
+                  icon={profileIconKey(profile)}
+                  className="profile-settings-icon"
+                />
+              </span>
               <span className="text-meta font-medium text-primary">
                 {profile.name}
               </span>
@@ -404,7 +411,7 @@ export function DuplicateProfileDialog({
   onSubmit,
 }: DuplicateProfileDialogProps) {
   const [nome, setNome] = useState("");
-  const [emoji, setEmoji] = useState("");
+  const [icon, setIcon] = useState<ProfileIconKey>(DEFAULT_PROFILE_ICON);
   const [inheritHistory, setInheritHistory] = useState(true);
   const [stremioDest, setStremioDest] = useState("");
   const [stremioModalita, setStremioModalita] = useState<"append" | "overwrite">(
@@ -415,7 +422,7 @@ export function DuplicateProfileDialog({
   useEffect(() => {
     if (profile) {
       setNome(`${profile.name} copia`.slice(0, PROFILE_NAME_MAX));
-      setEmoji(profile.emoji ?? "");
+      setIcon(profileIconKey(profile));
       setInheritHistory(true);
       setStremioDest("");
       setStremioModalita("append");
@@ -440,13 +447,12 @@ export function DuplicateProfileDialog({
       return;
     }
     setLocalError(null);
-    const trimmedEmoji = emoji.trim().slice(0, PROFILE_EMOJI_MAX);
     const trimmedDest = stremioDest.trim();
     const ok = await onSubmit(profile.id, {
       nome: trimmed,
       tipo: profile.tipo,
+      emoji: icon,
       ...(inheritHistory ? { ereditaSemiDa: profile.id } : {}),
-      ...(trimmedEmoji ? { emoji: trimmedEmoji } : {}),
       ...(supportsStremio && trimmedDest
         ? {
             stremioProfiloDestinazione: trimmedDest,
@@ -490,15 +496,16 @@ export function DuplicateProfileDialog({
               if (localError) setLocalError(null);
             }}
           />
-          <FieldInput
-            name="duplicateProfileEmoji"
-            label={t("film.profileEmojiLabel")}
-            placeholder={t("film.profileEmojiPlaceholder")}
-            value={emoji}
-            maxLength={PROFILE_EMOJI_MAX}
-            disabled={submitting}
-            onChange={(e) => setEmoji(e.target.value)}
-          />
+          <div className="space-y-1.5">
+            <span className="block text-meta font-medium text-secondary">
+              {t("film.profileIconLabel")}
+            </span>
+            <ProfileIconPickerGrid
+              value={icon}
+              disabled={submitting}
+              onChange={setIcon}
+            />
+          </div>
 
           {profile ? (
             <label className="flex cursor-pointer items-center gap-2 text-meta text-secondary">

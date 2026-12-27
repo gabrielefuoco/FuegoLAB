@@ -473,16 +473,34 @@ export async function postCreateFilmProfile(
   );
 }
 
+export async function patchFilmProfile(
+  instanceId: string,
+  profileId: string,
+  body: { nome?: string; emoji?: string },
+): Promise<FilmProfileMutationResponse> {
+  const payload: { nome?: string; emoji?: string } = {};
+  if (body.nome !== undefined) payload.nome = body.nome;
+  const trimmedEmoji = body.emoji?.trim();
+  if (trimmedEmoji) payload.emoji = trimmedEmoji;
+
+  const fallbackError =
+    payload.nome === undefined && payload.emoji !== undefined
+      ? t("film.profileIconError")
+      : t("film.profileRenameError");
+
+  return richiesta<FilmProfileMutationResponse>(
+    `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
+    fallbackError,
+    { method: "PATCH", body: payload },
+  );
+}
+
 export async function patchRenameFilmProfile(
   instanceId: string,
   profileId: string,
   body: { nome: string },
 ): Promise<FilmProfileMutationResponse> {
-  return richiesta<FilmProfileMutationResponse>(
-    `/api/film/profili/${encodeURIComponent(profileId)}?${instanceQuery(instanceId)}`,
-    t("film.profileRenameError"),
-    { method: "PATCH", body: { nome: body.nome } },
-  );
+  return patchFilmProfile(instanceId, profileId, { nome: body.nome });
 }
 
 export async function deleteFilmProfile(

@@ -5,7 +5,7 @@ import {
   deleteFilmProfile,
   filmKeys,
   invalidateFilmQueries,
-  patchRenameFilmProfile,
+  patchFilmProfile,
   postActivateFilmProfile,
   postCreateFilmProfile,
   postDuplicateFilmProfile,
@@ -16,6 +16,7 @@ import {
   type FilmStatusDto,
   type YacaProfileTipo,
 } from "./api";
+import type { ProfileIconKey } from "./profileIcons";
 
 export interface UseFilmProfileActionsOptions {
   instanceId: string;
@@ -53,6 +54,9 @@ export function useFilmProfileActions({
   const [duplicateProfilePending, setDuplicateProfilePending] = useState(false);
   const [linkingProfileId, setLinkingProfileId] = useState<string | null>(null);
   const [linkStremioError, setLinkStremioError] = useState<string | null>(null);
+  const [iconPickerProfile, setIconPickerProfile] = useState<FilmProfileDto | null>(null);
+  const [iconUpdateError, setIconUpdateError] = useState<string | null>(null);
+  const [iconUpdatePending, setIconUpdatePending] = useState(false);
 
   const syncProfilesCache = useCallback(
     (profiles: FilmProfileDto[], nextActiveProfileId: string | null) => {
@@ -125,7 +129,7 @@ export function useFilmProfileActions({
       setRenameProfileError(null);
       setProfileNotice(null);
       try {
-        const result = await patchRenameFilmProfile(instanceId, profileId, {
+        const result = await patchFilmProfile(instanceId, profileId, {
           nome,
         });
         syncProfilesCache(result.profiles, result.activeProfileId);
@@ -141,6 +145,39 @@ export function useFilmProfileActions({
       }
     },
     [instanceId, keys, queryClient, syncProfilesCache],
+  );
+
+  const handleSetProfileIcon = useCallback(
+    async (profileId: string, iconKey: ProfileIconKey): Promise<boolean> => {
+      const targetName =
+        iconPickerProfile?.id === profileId
+          ? iconPickerProfile.name
+          : (queryClient
+              .getQueryData<FilmProfilesDto>(keys.profiles)
+              ?.profiles.find((p) => p.id === profileId)?.name ?? profileId);
+      setIconUpdatePending(true);
+      setIconUpdateError(null);
+      setProfileNotice(null);
+      try {
+        const result = await patchFilmProfile(instanceId, profileId, {
+          emoji: iconKey,
+        });
+        syncProfilesCache(result.profiles, result.activeProfileId);
+        setProfileNotice(
+          t("film.profileIconUpdatedNotice", { nome: targetName }),
+        );
+        void invalidateFilmQueries(queryClient, keys);
+        return true;
+      } catch (err) {
+        setIconUpdateError(
+          err instanceof Error ? err.message : t("film.profileIconError"),
+        );
+        return false;
+      } finally {
+        setIconUpdatePending(false);
+      }
+    },
+    [iconPickerProfile, instanceId, keys, queryClient, syncProfilesCache],
   );
 
   const handleDeleteProfile = useCallback(
@@ -305,9 +342,15 @@ export function useFilmProfileActions({
     duplicateProfilePending,
     linkingProfileId,
     linkStremioError,
+    iconPickerProfile,
+    setIconPickerProfile,
+    iconUpdateError,
+    setIconUpdateError,
+    iconUpdatePending,
     activateMutation,
     handleCreateProfile,
     handleRenameProfile,
+    handleSetProfileIcon,
     handleDeleteProfile,
     handleDuplicateProfile,
     handleLinkStremio,
