@@ -136,7 +136,7 @@ function PosterCardButton({
         ) : (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-1 left-2 font-serif text-[34px] font-semibold leading-none text-muted/45"
+            className="pointer-events-none absolute bottom-1 left-2 text-display font-semibold leading-none text-muted/45"
           >
             {glyph}
           </span>

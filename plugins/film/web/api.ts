@@ -786,6 +786,15 @@ export function filmKeys(userId: string, instanceId: string) {
 
 export type FilmKeys = ReturnType<typeof filmKeys>;
 
+/** Chiave della scheda media: sotto `keys.all` così l'invalidazione del plugin la copre. */
+export function filmDetailKey(
+  keys: FilmKeys,
+  id: string,
+  medium: "movie" | "series",
+) {
+  return [...keys.all, "detail", id, medium] as const;
+}
+
 /**
  * Invalida tutte le query del plugin `film` per l'utente e l'istanza correnti.
  * Usare `Object.values(keys)` evita di dimenticare nuove chiavi aggiunte a `filmKeys`:

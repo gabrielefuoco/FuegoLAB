@@ -8,6 +8,7 @@ import { ErrorBanner, QueryRetryState } from "@/core/ui";
 import {
   FilmApiError,
   fetchFilmDetail,
+  filmDetailKey,
   filmKeys,
   type FilmDetailDto,
   type FilmExploreEntryDto,
@@ -136,7 +137,7 @@ export function MediaDetail({
   const [posterFailed, setPosterFailed] = useState(false);
 
   const detailQuery = useQuery<FilmDetailDto>({
-    queryKey: [...keys.all, "detail", selection.id, selection.medium] as const,
+    queryKey: filmDetailKey(keys, selection.id, selection.medium),
     queryFn: () =>
       fetchFilmDetail(instanceId, {
         id: selection.id,
@@ -226,7 +227,7 @@ export function MediaDetail({
                   aria-hidden="true"
                   className="flex h-full w-full items-end bg-gradient-to-br from-accent-soft to-elevated p-2.5"
                 >
-                  <span className="font-serif text-[34px] font-semibold leading-none text-muted">
+                  <span className="text-display font-semibold leading-none text-muted">
                     {glyph}
                   </span>
                 </div>
