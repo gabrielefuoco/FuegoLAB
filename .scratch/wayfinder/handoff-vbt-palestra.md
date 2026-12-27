@@ -146,7 +146,8 @@ committati in `c184376`).
 - `spec.md` — contesto, decisioni, regole comuni, fuori scope
 - `issues/01-servizio-http-analyzer.md` — **done** (servizio `tools/vbt_analyzer.py`, test,
   contratto; merge `11ccdb1`)
-- `issues/02-parita-live-prestazioni.md` — parità CLI/analyze, live/mark/Hz, performance (in corso)
+- `issues/02-parita-live-prestazioni.md` — **done** (25 test parità, 2 bug reali corretti,
+  worker per sessione; merge `e176be4`)
 - `issues/03-deploy-mate-smoke.md` — **done** (systemd `/srv/airpods-vbt`, venv, token, smoke dal
   container; merge `9f12925`)
 
@@ -214,8 +215,9 @@ Il **bridge** non si tocca: API note in `C:\Users\gabri\APP\airpods-bridge\serve
   autenticato verificato sulla sessione reale `20261225_194748_timer`.
 - Container FuegoLAB → servizi host: **usare l’IP del gateway `172.22.0.1`** (Tailnet HTTPS dal
   container va in timeout; `host.docker.internal` non risolve). Analyser:
-  `http://172.22.0.1:8766`. Bridge: `http://172.22.0.1:8765` (esposizione sul gateway lato
-  `airpods-vbt`/bridge, intervento nostro; oggi il receiver ascolta solo 127.0.0.1:8765).
+  `http://172.22.0.1:8766`. Bridge: `http://172.22.0.1:8765` (esposto sul gateway con
+  `airpods-bridge-gateway.socket` + `systemd-socket-proxyd`; `/health` e `/status` verificati
+  dal container; receiver su loopback e tailscale serve invariati).
   Token da allineare a mano nei `.env`; **mai** in repo, log, risposte client o bundle web.
   Variabili FuegoLAB in `.env.example`: `AIRPODS_BRIDGE_URL`, `AIRPODS_BRIDGE_TOKEN`,
   `VBT_ANALYZER_URL`, `VBT_ANALYZER_TOKEN`, `VBT_DATA_DIR?`. Se la rete Docker viene ricreata

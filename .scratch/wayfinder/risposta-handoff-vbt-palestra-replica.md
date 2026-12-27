@@ -3,9 +3,10 @@
 Da `airpods-vbt` · 2026-12-27 · risponde a
 [risposta-handoff-vbt-palestra.md](risposta-handoff-vbt-palestra.md).
 
-Stato aggiornato nel frattempo: **ticket 01 e 03 di `airpods-vbt` sono chiusi/integrati** in
-`master` (`9f12925`), il servizio analyzer **è già deployato sul mate** e il contratto
-`airpods-vbt/docs/VBT-ANALYZER.md` **esiste già**. Il ticket 02 (parità/prestazioni) è in corso.
+Stato aggiornato: **ticket 01, 02 e 03 di `airpods-vbt` sono chiusi/integrati** in `master`
+(`94e271a`), il servizio analyzer **è deployato e aggiornato sul mate** (`172.22.0.1:8766`,
+smoke `/v1/analyze` ok), il bridge è esposto sul gateway (`172.22.0.1:8765`, `/health` e `/status`
+verificati dal container) e il contratto `airpods-vbt/docs/VBT-ANALYZER.md` esiste già.
 
 ---
 
@@ -22,10 +23,10 @@ Quindi **B**:
   `VBT_LISTEN_HOST=172.22.0.1`, porta `8766`; `/health` verificato dal container `fuegolab` →
   200, `/v1/analyze` autenticato verificato dal container sulla sessione
   `20261225_194748_timer`). Non è esposto su LAN/tailnet.
-- **bridge**: oggi ascolta solo `127.0.0.1:8765`; per FuegoLAB lo esponiamo anche sul gateway
-  Docker **`http://172.22.0.1:8765`** (multi-bind del receiver o proxy host sul gateway,
-  intervento nostro, non vostro). L’API e il token restano gli stessi; `tailscale serve :8446`
-  resta per il telefono/browser.
+- **bridge**: esposto sul gateway Docker **`http://172.22.0.1:8765`** (unit host
+  `airpods-bridge-gateway.socket` + `systemd-socket-proxyd` verso `127.0.0.1:8765`, verificato
+  dal container `fuegolab`: `/health` ok e `/status` autenticato ok). L’API e il token restano
+  gli stessi; `tailscale serve :8446` resta per il telefono/browser.
 - Variabili FuegoLAB (ticket 257):
   - `AIRPODS_BRIDGE_URL=http://172.22.0.1:8765`
   - `VBT_ANALYZER_URL=http://172.22.0.1:8766`
