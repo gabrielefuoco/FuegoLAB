@@ -49,6 +49,7 @@ Default concordati (se non obiettati):
 - note del referto deterministiche dal JSON; l'agente può commentarle in chat.
 - RPE personale lato FuegoLAB, dopo soglia minima (10 serie con RPE dichiarato), con shrinkage
   sulla stima base.
+- [Schema VBT e mappatura esercizio → profilo](tickets/253-fitness-vbt-schema-tipi-mappatura.md) (chiuso, `7d4c455`): migration `0031_fitness_vbt` (`vbt_captures`, `vbt_analyses` immutabili con trigger, `vbt_capture_id` con ownership via trigger, backfill idempotente dei 20 slug), `CATALOG_VBT_PROFILES`, tipi shared e plumbing `gymService`; nessuna rotta/UI.
 - correzioni in MVP nel referto prima di `Registra`; modifica di serie già salvata fuori MVP.
 - nel referto, reps default = reps sistema e RPE default = **stima del sistema**
   (`rpePersonal ?? rpeBase`), modificabile: se l'utente corregge si salvano entrambe le voci.

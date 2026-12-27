@@ -2,12 +2,12 @@
 id: 253
 title: "Fitness VBT: schema, tipi condivisi e mappatura esercizio → profilo movimento"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: []
 milestone: M20
 created: 2026-12-27
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -117,3 +117,19 @@ valori ammessi i sei profili o `null`).
   aggiornarli mantenendo i valori esistenti.
 - Non inventare profili per esercizi non supportati (es. squat): restano `null` finché non c’è
   uno studio dedicato.
+
+## Resolution
+
+Chiuso il 2026-12-27 (`7d4c455`). Migration `0031_fitness_vbt.sql` con `exercises.vbt_profile` e
+`exercise_variants.vbt_profile`, `vbt_captures` (FK composite per istanza, `bridge_session_id`
+nullable con indice univoco parziale, colonna `phase`), `vbt_analyses` immutabili (trigger
+`BEFORE UPDATE` → ABORT, `source` capture|reanalyze, indice `(capture_id, created_at)`),
+`workout_sets.vbt_capture_id` (`ON DELETE SET NULL`, indice univoco parziale, ownership via
+trigger perché `workout_sets` non ha `instance_id`) e backfill idempotente dei 20 slug di
+catalogo. Mappa `CATALOG_VBT_PROFILES` unica in `seed/exercisesCatalog.ts`; tipi shared
+(`VbtProfile`, `VbtCapturePhase`, `VbtCaptureDto`, `VbtLiveStatusDto`, `VbtAnalysisDto` con
+`romReliable`/`romFallback`/`romSource`, `VbtSetSummaryDto`, `vbtCaptureId`, `WorkoutSetDto.vbt`)
+e plumbing `gymService` (profilo effettivo in `WorkoutExerciseDto`, summary nella serie con
+`romAvgCm` null se `rom_reliable` non è vero, `logSet` con `vbtCaptureId`).
+Verifica: `bun run typecheck` 0; `bun test plugins/fitness` 120 pass; test core (FK ownership,
+journal migration, table boundary) 43 pass. Nessuna rotta VBT nuova, nessuna UI.
