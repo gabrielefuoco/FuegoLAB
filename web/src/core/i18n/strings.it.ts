@@ -676,6 +676,141 @@ export const STRINGS_IT = {
     e1rmLabel: "e1RM {value} kg",
     setRowMain: "{weight} kg × {reps}",
   },
+  fitnessVbt: {
+    // Pulsante e motivi disabilitato (ticket 255)
+    measureBtn: "Misura",
+    measureHint:
+      "Carico e rep li propone il motore. Misura apre la cattura AirPods per questa serie.",
+    measureSavedHint:
+      "Misura VBT collegata alla serie {setNumber}. I valori del sistema restano salvati.",
+    reasonMissingProfile: "Manca il profilo movimento",
+    reasonMissingHeight: "Completa l'altezza nel profilo",
+    reasonBridgeOffline: "AirPods non collegate",
+    reasonCaptureActive: "Misura già in corso",
+    reasonBadWorkoutExercise: "Esercizio non disponibile per la misura",
+    reasonStatusError: "Stato AirPods non disponibile",
+    reasonChecking: "Controllo AirPods…",
+
+    // Schermata B — testata e controlli comuni
+    backAria: "Torna all'allenamento",
+    topMeasure: "Misura",
+    topReady: "Pronti",
+    topLive: "Misura in corso",
+    topClosing: "Chiusura",
+    topReport: "Referto serie {setNumber}",
+    topError: "Errore misura",
+    hzLabel: "{hz} Hz",
+    setKicker: "Serie {setNumber}",
+    setKickerWithExercise: "{exercise} · serie {setNumber}",
+    reportKicker: "{exercise} · {weight}",
+    reportKickerNoWeight: "{exercise}",
+    payloadLine: "{weight} kg · {min}–{max} rep @ RPE {rpe}",
+
+    // Fase connecting
+    connectTitle: "Preparo gli AirPods",
+    stepPhoneReady: "Telefono pronto",
+    stepAirpodsConnected: "AirPods collegate",
+    stepSearchingMotion: "Cerco il movimento…",
+    connectNote:
+      "Muovi le AirPods e tienile in mano: da ferme il sensore si ferma.",
+    waitingSignalBtn: "Attendo il segnale…",
+
+    // Fase ready (countdown automatico 3-2-1 + VAI)
+    readyTitle: "Pronti",
+    readyGo: "VAI",
+    readyCaption: "Partenza automatica al segnale VAI. Resta in posizione.",
+    readyStarting: "Avvio la misura…",
+
+    // Fase live
+    liveRepLabel: "Rep",
+    liveCaption:
+      "Il conteggio si aggiorna mentre ti muovi. La fine della serie la decide il segnale, non il pulsante.",
+    terminateBtn: "Termina serie",
+
+    // Fase closing / analyzing
+    closingTitle: "Chiudo la serie",
+    closingSeconds: "{seconds} s",
+    closingText:
+      "Lascio scorrere ancora due secondi: l’ultima eccentrica finisce e il segnale torna in quiete.",
+    analyzingText: "Elaboro il referto dal segnale registrato…",
+    preparingReportBtn: "Preparo il referto…",
+
+    // Fase result (referto piatto)
+    reportTitleOne: "1 rep rilevata",
+    reportTitleMany: "{count} rep rilevate",
+    reportTitleZero: "Nessuna rep rilevata",
+    reportSubtitle:
+      "Puoi correggere rep e RPE: conserviamo il valore del sistema e il tuo.",
+    metricRep: "Rep",
+    metricRpe: "RPE",
+    metricRom: "ROM",
+    metricMcv: "MCV",
+    metricDash: "—",
+    metricUserSub: "tu: {value}",
+    metricPersonalSub: "personale {value}",
+    metricRomUnit: "cm",
+    metricMcvUnit: "m/s",
+    metricVlSub: "VL {value}",
+    metricRomRange: "{min}–{max} cm",
+    sectionNotes: "Note",
+    noteTimedOutFallback:
+      "Cattura interrotta al limite di 120 s: referto calcolato sui dati ricevuti.",
+    sectionYourSet: "La tua serie",
+    fieldRepsLabel: "Rep fatte",
+    fieldRepsSystem: "Sistema: {system}",
+    fieldRepsSystemConflict: "Sistema: {system} · tu: {user}",
+    fieldRepsAria: "Rep fatte",
+    fieldRpeLabel: "RPE dichiarato",
+    fieldRpeSystemBase: "Sistema: {base} base",
+    fieldRpeSystemPersonal: "Sistema: {base} base · personale {personal}",
+    fieldRpeSystemNone: "Stima sistema non disponibile",
+    fieldRpeAria: "RPE dichiarato",
+    preserveDefault:
+      "Salviamo sia il valore del sistema sia il tuo, senza sovrascriverli.",
+    preserveConflictReps:
+      "Conteggio diverso dal sistema: salviamo sia {system} sia {user}.",
+    preserveConflictRpe:
+      "RPE diverso dalla stima del sistema: salviamo sia {system} sia {user}.",
+    preserveConflictBoth:
+      "Valori diversi dal sistema: salviamo sia la stima del sistema ({sysReps} rep · RPE {sysRpe}) sia i tuoi.",
+    sectionPerRep: "Per rep · {count}",
+    tableAria: "Dettaglio per rep",
+    tableColIdx: "#",
+    tableColRom: "ROM cm",
+    tableColMcv: "MCV m/s",
+    tableColVpeak: "Vpeak",
+    tableColBar: "MCV",
+    retryMeasureBtn: "Rifai",
+    registerSetBtn: "Registra serie",
+    savedToast: "Serie {setNumber} registrata · sistema e utente salvati",
+
+    // Conferma uscita dal referto senza registrare
+    exitTitle: "Esci senza registrare?",
+    exitBody:
+      "La misura resta archiviata senza collegarsi a una serie. Non potrai perderla, ma non verrà registrata in questa sessione.",
+    exitStay: "Resta sul referto",
+    exitConfirm: "Esci senza registrare",
+
+    // Errori
+    errorTitle: "Misura interrotta",
+    errorGeneric: "Non riesco a completare la misura VBT. Riprova.",
+    errorStartCapture: "Impossibile avviare la misura con AirPods.",
+    errorStartMarker: "Impossibile inviare il segnale di avvio.",
+    errorTerminate: "Impossibile chiudere la serie. Riprova.",
+    errorPoll: "Connessione persa durante la lettura della misura.",
+    errorRegister: "Impossibile registrare la serie misurata.",
+    retryBtn: "Riprova",
+    closeBtn: "Chiudi",
+
+    // Ledger serie salvata
+    ledgerMeasuredPrefix: "Misurata con AirPods",
+    ledgerMcv: "MCV {value} m/s",
+    ledgerVl: "VL {value}",
+    ledgerRom: "ROM {value} cm",
+    ledgerRomUnavailable: "ROM —",
+    ledgerSystemKeep: "Sistema: {reps} rep",
+    ledgerSystemKeepRpe: "Sistema: {reps} rep · RPE {rpe}",
+  },
   fitnessDiet: {
     trainingDay: "Allenamento",
     restDay: "Riposo",

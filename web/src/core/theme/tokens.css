@@ -759,7 +759,23 @@ body,
   }
 }
 
+@keyframes fuego-vbt-wave {
+  from {
+    transform: scaleY(0.55);
+    opacity: 0.45;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 0.95;
+  }
+}
+
 @layer components {
+  .vbt-wave-bar {
+    transform-origin: center;
+    animation: fuego-vbt-wave 720ms ease-in-out infinite alternate;
+  }
+
   .motion-fade-in {
     animation: fuego-fade-in var(--motion-fast) var(--ease-out) both;
   }

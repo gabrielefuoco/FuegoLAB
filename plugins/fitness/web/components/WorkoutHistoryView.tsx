@@ -30,6 +30,7 @@ import {
   SET_TYPE_LABELS,
 } from "../fitnessUtils";
 import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
+import { formatVbtLedgerSummary } from "../vbtFormat";
 
 export interface WorkoutHistoryViewProps {
   onOpenLive: () => void;
@@ -404,29 +405,43 @@ export function WorkoutHistoryView({ onOpenLive }: WorkoutHistoryViewProps) {
                   </p>
                 ) : (
                   <div className="space-y-1 text-meta tabular-nums">
-                    {[...ex.warmupSets, ...ex.workingSets].map((s) => (
-                      <div
-                        key={s.id}
-                        className="flex items-center justify-between text-secondary"
-                      >
-                        <span>
-                          #{s.setNumber} · {s.weightKg} kg × {s.reps}
-                          {s.rpe !== null
-                            ? ` · ${t("fitnessHistory.rpeSummary", { rpe: s.rpe })}`
-                            : ""}
-                          {s.setType !== "working"
-                            ? ` (${SET_TYPE_LABELS[s.setType]})`
-                            : ""}
-                        </span>
-                        {s.e1rmKg !== null && (
-                          <span className="text-micro text-muted">
-                            {t("fitnessHistory.e1rmPrefix", {
-                              value: roundStep(s.e1rmKg, 1),
-                            })}
-                          </span>
-                        )}
-                      </div>
-                    ))}
+                    {[...ex.warmupSets, ...ex.workingSets].map((s) => {
+                      const vbtSummary = s.vbt
+                        ? formatVbtLedgerSummary(s.vbt, s.reps, s.rpe)
+                        : null;
+                      return (
+                        <div key={s.id} className="space-y-0.5">
+                          <div className="flex items-center justify-between text-secondary">
+                            <span>
+                              #{s.setNumber} · {s.weightKg} kg × {s.reps}
+                              {s.rpe !== null
+                                ? ` · ${t("fitnessHistory.rpeSummary", { rpe: s.rpe })}`
+                                : ""}
+                              {s.setType !== "working"
+                                ? ` (${SET_TYPE_LABELS[s.setType]})`
+                                : ""}
+                            </span>
+                            {s.e1rmKg !== null && (
+                              <span className="text-micro text-muted">
+                                {t("fitnessHistory.e1rmPrefix", {
+                                  value: roundStep(s.e1rmKg, 1),
+                                })}
+                              </span>
+                            )}
+                          </div>
+                          {vbtSummary && (
+                            <div className="pl-2 font-sans text-micro text-secondary">
+                              <div>{vbtSummary.metricsLine}</div>
+                              {vbtSummary.systemLine && (
+                                <div className="text-muted">
+                                  {vbtSummary.systemLine}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

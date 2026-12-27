@@ -5,6 +5,7 @@ import type {
   ExerciseDto,
   LoadSuggestionDto,
   NextSetSuggestionDto,
+  VbtStatusResponseDto,
   WorkoutDto,
   WorkoutExerciseDto,
   WorkoutSummaryDto,
@@ -34,6 +35,7 @@ import {
   fetchExercises,
   fetchSuggestedLoad,
   fetchTemplates,
+  fetchVbtStatus,
   fetchWorkouts,
   logWorkoutSet,
   startPlannedWorkout,
@@ -42,6 +44,11 @@ import {
 import { formatShortDate, roundStep, todayIso } from "../fitnessUtils";
 import { useFitnessDraft } from "../fitnessDraftContext";
 import { useActiveFitnessInstance } from "../useActiveFitnessInstance";
+import {
+  formatVbtLedgerSummary,
+  resolveVbtUnavailableReason,
+} from "../vbtFormat";
+import { AirpodsIcon, VbtCaptureView } from "./VbtCaptureView";
 
 /** I tre numeri della prescrizione della prossima serie. */
 type PrescriptionField = "weight" | "reps" | "rpe";
@@ -161,6 +168,7 @@ export function LiveWorkoutView() {
   const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<
     string | null
   >(null);
+  const [measuring, setMeasuring] = useState(false);
 
   const {
     data: activeWorkout,
@@ -220,6 +228,23 @@ export function LiveWorkoutView() {
     null;
   const currentIndex = currentEx ? sessionExercises.indexOf(currentEx) : -1;
 
+  const currentExerciseId = currentEx?.id ?? null;
+
+  // Stato disponibilità VBT: una lettura per cambio esercizio/sessione, nessun polling continuo.
+  // Non blocca il rendering dell'allenamento.
+  const {
+    data: vbtStatus,
+    isLoading: vbtStatusLoading,
+    isError: vbtStatusError,
+  } = useQuery<VbtStatusResponseDto>({
+    queryKey: keys.vbtStatus(currentExerciseId ?? ""),
+    queryFn: () => fetchVbtStatus(currentExerciseId!, instanceId),
+    enabled: ready && Boolean(activeWorkout && currentExerciseId),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+    refetchInterval: false,
+  });
+
   // Nuova sessione (o nessuna): si riparte dall'esercizio 1 e dai valori del motore.
   const activeId = activeWorkout?.id ?? null;
   useEffect(() => {
@@ -231,6 +256,7 @@ export function LiveWorkoutView() {
     setSheet(null);
     setRest(null);
     setAutoCompleteOffered(false);
+    setMeasuring(false);
   }, [activeId]);
 
   // Prima serie senza storico: il carico lo propone il motore (`suggest-load`).
@@ -271,10 +297,10 @@ export function LiveWorkoutView() {
     if (rest && rest.endsAt <= clockNow) setRest(null);
   }, [rest, clockNow]);
 
-  // Cambiare esercizio azzera il recupero.
-  const currentExerciseId = currentEx?.id ?? null;
+  // Cambiare esercizio azzera il recupero e chiude eventuale misura aperta.
   useEffect(() => {
     setRest(null);
+    setMeasuring(false);
   }, [currentExerciseId]);
 
   const sessionTotals = useMemo(() => {
@@ -415,21 +441,31 @@ export function LiveWorkoutView() {
     }));
   };
 
-  const handleLogSet = async () => {
+  const handleLogSet = async (override?: {
+    reps: number;
+    rpe: number | null;
+    vbtCaptureId: string;
+  }) => {
     if (!activeWorkout || !currentEx || !values) return;
     setBusy("log");
     try {
-      const res = await logWorkoutSet(
-        activeWorkout.id,
-        {
-          workoutExerciseId: currentEx.id,
-          setType: "working",
-          weightKg: roundStep(values.weightKg, 2),
-          reps: Math.max(1, Math.round(values.reps)),
-          rpe: roundStep(values.rpe, 1),
-        },
-        instanceId,
-      );
+      const payload = override
+        ? {
+            workoutExerciseId: currentEx.id,
+            setType: "working" as const,
+            weightKg: roundStep(values.weightKg, 2),
+            reps: Math.max(1, Math.round(override.reps)),
+            rpe: override.rpe !== null ? roundStep(override.rpe, 1) : null,
+            vbtCaptureId: override.vbtCaptureId,
+          }
+        : {
+            workoutExerciseId: currentEx.id,
+            setType: "working" as const,
+            weightKg: roundStep(values.weightKg, 2),
+            reps: Math.max(1, Math.round(values.reps)),
+            rpe: roundStep(values.rpe, 1),
+          };
+      const res = await logWorkoutSet(activeWorkout.id, payload, instanceId);
       if (res.nextSetSuggestion) {
         const next = res.nextSetSuggestion;
         setNextSuggestions((prev) => ({ ...prev, [currentEx.id]: next }));
@@ -450,7 +486,20 @@ export function LiveWorkoutView() {
           totalMs: restMs,
         });
       }
-      await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
+      if (override) {
+        setMeasuring(false);
+        invalidateWorkout();
+        await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
+        void queryClient.invalidateQueries({
+          queryKey: keys.vbtStatus(currentEx.id),
+        });
+        showToast(
+          t("fitnessVbt.savedToast", { setNumber: res.set.setNumber }),
+          "success",
+        );
+      } else {
+        await queryClient.invalidateQueries({ queryKey: keys.activeWorkout });
+      }
       // Ultima serie prevista dalla scheda: il foglio di fine sessione si propone da solo,
       // una volta sola (chi lo chiude torna alla sessione).
       const planned = plannedSetsFor(activeWorkout.templateId);
@@ -467,9 +516,21 @@ export function LiveWorkoutView() {
         setSheet("complete");
       }
     } catch (err) {
+      if (override) {
+        throw err;
+      }
       handleApiError(err, t("fitnessLive.logSetError"));
     } finally {
       setBusy(null);
+    }
+  };
+
+  const handleCloseMeasure = () => {
+    setMeasuring(false);
+    if (currentEx) {
+      void queryClient.invalidateQueries({
+        queryKey: keys.vbtStatus(currentEx.id),
+      });
     }
   };
 
@@ -779,6 +840,27 @@ export function LiveWorkoutView() {
   const isEditing = (field: PrescriptionField) =>
     editing?.exId === currentEx.id && editing.field === field;
 
+  const vbtUnavailableReason = resolveVbtUnavailableReason({
+    isLoading: vbtStatusLoading,
+    isError: vbtStatusError,
+    status: vbtStatus,
+  });
+  const canMeasure = vbtStatus?.available === true && !vbtStatusError;
+
+  // Schermata B di misura VBT: sostituisce temporaneamente il contenuto del pannello Palestra.
+  if (measuring) {
+    return (
+      <VbtCaptureView
+        workoutExercise={currentEx}
+        setNumber={doneSets + 1}
+        weightKg={roundStep(values.weightKg, 2)}
+        instanceId={instanceId}
+        onRegister={(input) => handleLogSet(input)}
+        onClose={handleCloseMeasure}
+      />
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-canvas">
       <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
@@ -828,22 +910,51 @@ export function LiveWorkoutView() {
                 {t("fitnessLive.noSetsYet")}
               </p>
             ) : (
-              currentEx.sets.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex items-center gap-3 border-b border-subtle py-2 font-mono text-data text-secondary"
-                >
-                  <span className="w-4 text-muted">{s.setNumber}</span>
-                  <span className="flex-1 text-primary">
-                    {t("fitnessLive.setRowMain", {
-                      weight: s.weightKg,
-                      reps: s.reps,
-                    })}
-                  </span>
-                  {s.rpe !== null && <span>@{s.rpe}</span>}
-                  <Check className="h-3.5 w-3.5 shrink-0 text-success" />
-                </div>
-              ))
+              currentEx.sets.map((s) => {
+                if (!s.vbt) {
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex items-center gap-3 border-b border-subtle py-2 font-mono text-data text-secondary"
+                    >
+                      <span className="w-4 text-muted">{s.setNumber}</span>
+                      <span className="flex-1 text-primary">
+                        {t("fitnessLive.setRowMain", {
+                          weight: s.weightKg,
+                          reps: s.reps,
+                        })}
+                      </span>
+                      {s.rpe !== null && <span>@{s.rpe}</span>}
+                      <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                    </div>
+                  );
+                }
+                const summary = formatVbtLedgerSummary(s.vbt, s.reps, s.rpe);
+                return (
+                  <div
+                    key={s.id}
+                    className="border-b border-subtle py-2"
+                  >
+                    <div className="flex items-center gap-3 font-mono text-data text-secondary">
+                      <span className="w-4 text-muted">{s.setNumber}</span>
+                      <span className="flex-1 text-primary">
+                        {t("fitnessLive.setRowMain", {
+                          weight: s.weightKg,
+                          reps: s.reps,
+                        })}
+                      </span>
+                      {s.rpe !== null && <span>@{s.rpe}</span>}
+                      <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                    </div>
+                    <div className="mt-1 space-y-0.5 pl-7 text-micro text-secondary">
+                      <div>{summary.metricsLine}</div>
+                      {summary.systemLine && (
+                        <div className="text-muted">{summary.systemLine}</div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
 
@@ -926,20 +1037,50 @@ export function LiveWorkoutView() {
               )}
             </div>
 
-            <Button
-              variant="primary"
-              size="lg"
-              fullWidth
-              className="mt-4"
-              loading={busy === "log"}
-              onClick={() => void handleLogSet()}
-            >
-              {t("fitnessLive.logSet")}
-            </Button>
+            <div className="mt-4 flex gap-2">
+              <Button
+                variant="primary"
+                size="lg"
+                className="flex-[1.15]"
+                loading={busy === "log"}
+                onClick={() => void handleLogSet()}
+              >
+                {t("fitnessLive.logSet")}
+              </Button>
+              <button
+                type="button"
+                disabled={!canMeasure}
+                onClick={() => {
+                  if (canMeasure) {
+                    setMeasuring(true);
+                  } else if (vbtUnavailableReason) {
+                    showToast(vbtUnavailableReason, "info");
+                  }
+                }}
+                title={vbtUnavailableReason ?? undefined}
+                aria-label={
+                  vbtUnavailableReason
+                    ? `${t("fitnessVbt.measureBtn")} — ${vbtUnavailableReason}`
+                    : t("fitnessVbt.measureBtn")
+                }
+                className={cn(
+                  "tap-target inline-flex h-11 flex-[0.85] items-center justify-center gap-1.5 rounded-control border border-accent-border bg-accent-softer px-3 text-body font-medium text-accent-ink whitespace-nowrap transition-[color,background-color,opacity,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)]",
+                  canMeasure
+                    ? "hover:bg-accent-soft active:scale-[0.98]"
+                    : "cursor-not-allowed opacity-50",
+                )}
+              >
+                <AirpodsIcon />
+                <span>{t("fitnessVbt.measureBtn")}</span>
+              </button>
+            </div>
             <p className="mt-2 text-meta text-secondary">
               {hintReason
                 ? t("fitnessLive.hintWithReason", { reason: hintReason })
                 : t("fitnessLive.hintEngine")}
+              {vbtUnavailableReason
+                ? ` · ${t("fitnessVbt.measureBtn")}: ${vbtUnavailableReason}`
+                : ""}
             </p>
           </div>
         </div>

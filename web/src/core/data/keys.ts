@@ -134,6 +134,10 @@ export function fitnessKeys(userId: string, instanceId?: string | null) {
     checkins: [...base, "checkins"] as const,
     activePlan: [...base, "plans", "active"] as const,
     recipes: [...base, "recipes"] as const,
+    vbtStatus: (workoutExerciseId: string) =>
+      [...base, "vbt", "status", workoutExerciseId] as const,
+    vbtCapture: (captureId: string) =>
+      [...base, "vbt", "capture", captureId] as const,
   };
 }
 

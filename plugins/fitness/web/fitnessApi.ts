@@ -3,6 +3,7 @@ import type {
   BodyCheckinDto,
   CompleteWorkoutRequest,
   CreateExerciseRequest,
+  CreateVbtCaptureRequest,
   CreateWorkoutRequest,
   ExerciseDto,
   FitnessProfileDto,
@@ -15,6 +16,9 @@ import type {
   ProfileCompletenessDto,
   ProfileTdeeEstimateResult,
   RecipeDto,
+  VbtCaptureDetailResponseDto,
+  VbtCaptureDto,
+  VbtStatusResponseDto,
   WorkoutDto,
   WorkoutExerciseDto,
   WorkoutSummaryDto,
@@ -317,6 +321,83 @@ export function fetchCheckins(
   return apiRequest<BodyCheckinDto[]>(
     `/api/fitness/checkins?limit=${encodeURIComponent(String(limit))}`,
     undefined,
+    instanceId,
+  );
+}
+
+// --- VBT (ticket 255) ---
+
+export function fetchVbtStatus(
+  workoutExerciseId: string,
+  instanceId?: string | null,
+): Promise<VbtStatusResponseDto> {
+  return apiRequest<VbtStatusResponseDto>(
+    `/api/fitness/vbt/status?workoutExerciseId=${encodeURIComponent(workoutExerciseId)}`,
+    undefined,
+    instanceId,
+  );
+}
+
+export function createVbtCapture(
+  body: CreateVbtCaptureRequest,
+  instanceId?: string | null,
+): Promise<{ capture: VbtCaptureDto }> {
+  return apiRequest<{ capture: VbtCaptureDto }>(
+    "/api/fitness/vbt/captures",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+    instanceId,
+  );
+}
+
+export function fetchVbtCapture(
+  captureId: string,
+  instanceId?: string | null,
+): Promise<VbtCaptureDetailResponseDto> {
+  return apiRequest<VbtCaptureDetailResponseDto>(
+    `/api/fitness/vbt/captures/${encodeURIComponent(captureId)}`,
+    undefined,
+    instanceId,
+  );
+}
+
+export function startVbtCapture(
+  captureId: string,
+  instanceId?: string | null,
+): Promise<VbtCaptureDetailResponseDto> {
+  return apiRequest<VbtCaptureDetailResponseDto>(
+    `/api/fitness/vbt/captures/${encodeURIComponent(captureId)}/start`,
+    {
+      method: "POST",
+    },
+    instanceId,
+  );
+}
+
+export function terminateVbtCapture(
+  captureId: string,
+  instanceId?: string | null,
+): Promise<VbtCaptureDetailResponseDto> {
+  return apiRequest<VbtCaptureDetailResponseDto>(
+    `/api/fitness/vbt/captures/${encodeURIComponent(captureId)}/terminate`,
+    {
+      method: "POST",
+    },
+    instanceId,
+  );
+}
+
+export function cancelVbtCapture(
+  captureId: string,
+  instanceId?: string | null,
+): Promise<{ ok: true; capture: VbtCaptureDto }> {
+  return apiRequest<{ ok: true; capture: VbtCaptureDto }>(
+    `/api/fitness/vbt/captures/${encodeURIComponent(captureId)}/cancel`,
+    {
+      method: "POST",
+    },
     instanceId,
   );
 }
