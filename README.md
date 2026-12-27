@@ -1,588 +1,586 @@
 # FuegoLAB
 
-Piattaforma multi-agente self-hosted: **un Core solo** (chat multi-sessione, streaming SSE,
-HITL Propose & Commit, auth multi-utente, workspace e sandbox degli agenti) e una serie di
-**plugin** che aggiungono agenti e dominio.
+Self-hosted multi-agent platform: **one Core only** (multi-session chat, SSE streaming,
+HITL Propose & Commit, multi-user auth, agent workspaces and sandbox) plus a set of
+**plugins** that add agents and domain.
 
-Lo stack: Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK sul server, PWA React + Vite +
-Tailwind v4 sul client, una CLI `fuego` per far pilotare i domain service da agenti esterni.
+The stack: Bun + Hono + SQLite/Drizzle + Better Auth + Pi SDK on the server, a React + Vite +
+Tailwind v4 PWA on the client, and a `fuego` CLI so external agents can drive the domain services.
 
-Apps di oggi: **Libri** (`books`), **Fitness** (`fitness`: palestra + dieta), **File**
-(`files`: editor con shell), **Briefing** (`briefing`: il morning briefing del Curatore),
-**Studio** (`studio`: le lezioni come artefatti), **Media** (`media`: YouTube Music e video,
-due agenti e due pannelli).
-Aggiungerne una quarta non richiede di toccare il Core — è il punto di tutta
-l'architettura, ed è quello che spiega la [guida qui sotto](#aggiungere-un-agente).
+Today's apps: **Books** (`books`), **Fitness** (`fitness`: gym + diet), **Files**
+(`files`: editor with shell), **Briefing** (`briefing`: the Curator's morning briefing),
+**Studio** (`studio`: lessons as artifacts), **Media** (`media`: YouTube Music and video,
+two agents and two panels).
+Adding a fourth app does not require touching the Core — that is the whole point of the
+architecture, and it is what the [guide below](#adding-an-agent-the-plugin-mechanism) explains.
 
 ---
 
-## Mappa del repository
+## Repository map
 
-| Percorso | Cos'è |
+| Path | What it is |
 | --- | --- |
-| `shared/src/` | Contratti condivisi server/client: `plugin.ts`, `pluginValidation.ts`, `apps.ts`, `sse.ts`, `hitl.ts`, DTO di dominio (`books.ts`, `fitness.ts`, …). Niente React, niente DB. |
-| `server/src/core/` | Il motore: auth, DB + migration, **istanze e membri** (`instances/`: rotte, guardie 404/403, istanza di default), provider degli agenti (adapter Pi), chat/SSE, HITL, workspace, sandbox, registry dei plugin, metriche. |
+| `shared/src/` | Shared server/client contracts: `plugin.ts`, `pluginValidation.ts`, `apps.ts`, `sse.ts`, `hitl.ts`, domain DTOs (`books.ts`, `fitness.ts`, …). No React, no DB. |
+| `server/src/core/` | The engine: auth, DB + migrations, **instances and members** (`instances/`: routes, 404/403 guards, default instance), agent providers (Pi adapters), chat/SSE, HITL, workspace, sandbox, plugin registry, metrics. |
 | `server/src/index.ts` | Entry point: `parseEnv` → `createCore` → `Bun.serve`. |
-| `server/drizzle/` | Catena migration **del Core** (0000–0021, include le tabelle storiche di books/fitness e `instances`/`instance_members`/`instance_agents`). |
-| `server/scripts/` | Server finti per gli e2e (`e2e-fake-server.ts`, `e2e-sharing-fake-server.ts`), `smoke.ts`, `contract.ts`. |
-| `web/src/core/` | La cornice: layout (`AppWorkspace`, pannello, barra mobile), chat, HITL carousel, design system, i18n, PWA. |
-| `web/src/apps/` | `registry.ts` (valida l'insieme) e `generated.ts` (manifest dei plugin, generato). |
-| `plugins/<id>/` | Un plugin: `capabilities.ts`, `server/`, `web/`. Vedi `plugins/books` (completo), `plugins/files` (minimo), `plugins/fitness` (due agenti, tabelle, rotte multiple). |
-| `cli/src/` | CLI `fuego`: `auth`, `books`, `gym`, `diet`, `agent`, `instances` (con `--instance <nome|id>`). |
-| `sandbox/`, `supervisor/` | Officina degli agenti: container dove girano i comandi (`bash`), con un supervisor che ne crea uno per workspace. |
-| `scripts/` | `gen-plugin-registry.ts`, `gate-fourth-app.ts`, `gate-instance.ts`, `e2e.sh`, `e2e-sharing.sh`, `backup.sh`, `reset-workspace.sh`, fixture dei gate (`fixtures/fourth-app/`, `fixtures/gate-instance/`). |
-| `docs/spec/` | Specifica tecnica per area (`08-plugins.md` è la versione lunga di questa guida, con **istanze, membri e `instanceId`**). |
-| `.scratch/wayfinder/` | Mappa di lavoro e ticket interni (non fa parte del prodotto). |
+| `server/drizzle/` | The **Core's** migration chain (0000–0021, including the legacy books/fitness tables and `instances`/`instance_members`/`instance_agents`). |
+| `server/scripts/` | Fake servers for the e2e tests (`e2e-fake-server.ts`, `e2e-sharing-fake-server.ts`), `smoke.ts`, `contract.ts`. |
+| `web/src/core/` | The frame: layout (`AppWorkspace`, panel, mobile bar), chat, HITL carousel, design system, i18n, PWA. |
+| `web/src/apps/` | `registry.ts` (validates the set) and `generated.ts` (plugin manifests, generated). |
+| `plugins/<id>/` | A plugin: `capabilities.ts`, `server/`, `web/`. See `plugins/books` (complete), `plugins/files` (minimal), `plugins/fitness` (two agents, tables, multiple routes). |
+| `cli/src/` | The `fuego` CLI: `auth`, `books`, `gym`, `diet`, `agent`, `instances` (with `--instance <name|id>`). |
+| `sandbox/`, `supervisor/` | The agents' workshop: containers where commands (`bash`) run, with a supervisor that spawns one per workspace. |
+| `scripts/` | `gen-plugin-registry.ts`, `gate-fourth-app.ts`, `gate-instance.ts`, `e2e.sh`, `e2e-sharing.sh`, `backup.sh`, `reset-workspace.sh`, gate fixtures (`fixtures/fourth-app/`, `fixtures/gate-instance/`). |
+| `docs/spec/` | Technical specification by area (`08-plugins.md` is the long version of this guide, with **instances, members and `instanceId`**). |
+| `.scratch/wayfinder/` | Working map and internal tickets (not part of the product). |
 
 ---
 
-## Avvio rapido (sviluppo)
+## Quickstart (development)
 
-Serve **Bun ≥ 1.4** e, per gli agenti veri, una chiave LLM.
+Requires **Bun ≥ 1.4** and, for real agents, an LLM key.
 
 ```bash
 bun install
-cp .env.example .env        # compila segreti e chiavi API
-bun run db:migrate          # migration Core + plugin su ./data/app.db
-bun run dev:server          # Hono su :3000 (--watch)
-bun run dev:web             # Vite su :5173, proxy /api -> :3000
+cp .env.example .env        # fill in secrets and API keys
+bun run db:migrate          # Core + plugin migrations into ./data/app.db
+bun run dev:server          # Hono on :3000 (--watch)
+bun run dev:web             # Vite on :5173, proxy /api -> :3000
 ```
 
-Verifica prima di committare:
+Verify before committing:
 
 ```bash
 bun run typecheck && bun run plugins:gen && bun test
 ```
 
-Senza chiavi API la suite offline resta verde (vedi [Test](#test-smoke-e2e)): per usare
-davvero la chat servono `LLM_PROVIDER`, `LLM_MODEL` e `OPENCODE_API_KEY`.
+Without API keys the offline suite stays green (see [Tests](#tests-smoke-and-e2e)): to really
+use the chat you need `LLM_PROVIDER`, `LLM_MODEL` and `OPENCODE_API_KEY`.
 
-### Configurazione (`.env`)
+### Configuration (`.env`)
 
-| Variabile | Note |
+| Variable | Notes |
 | --- | --- |
-| `PORT`, `DATA_DIR`, `DB_PATH` | Default in dev: `3000`, `<repo>/data`, `<DATA_DIR>/app.db`. |
-| `BETTER_AUTH_URL`, `TRUSTED_ORIGINS` | URL pubblico (Tailscale in produzione) o `http://127.0.0.1:3000` in dev. |
-| `BETTER_AUTH_SECRET` | Obbligatoria, ≥ 32 byte (`openssl rand -base64 32`). |
-| `SIGNUP_MODE` | `invite` (default) / `closed` / `open`; con `invite` serve `INVITE_CODE` (≥ 12 caratteri). |
-| `LLM_PROVIDER`, `LLM_MODEL`, `OPENCODE_API_KEY` | Provider Pi SDK usato dagli agenti. |
-| `GOOGLE_BOOKS_API_KEY` | Metadati del plugin Libri. |
-| `SECRETS_KEY` | Chiave del server per i **segreti delle istanze** (ticket 208): 32 byte in hex (`openssl rand -hex 32`) o base64. Opzionale: senza, il server parte ma scrivere/leggere un segreto risponde con un errore chiaro. **Se la perdi o la cambi i segreti già scritti diventano illeggibili** (vanno ricaricati a mano dal titolare): fanne un backup insieme a `.env`, non solo del DB. |
-| `SANDBOX_URL`, `SANDBOX_TOKEN` | Officina degli agenti. `SANDBOX_TOKEN` è un segreto HMAC condiviso, non un token in chiaro. |
-| `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, interruttore globale di `bash`, path **host** dei workspace (servono al supervisor per montarli). |
-| `MAX_CONCURRENT_TURNS` | Tetto ai turni contemporanei; oltre, il turno nasce fallito con `PROVIDER_BUSY` in chat. |
-| `AGY_BIN` | Percorso del CLI Antigravity per lo slave `agent: "agy"` (default `agy` nel `PATH`). Serve anche il login con l'abbonamento Antigravity sul server; dettagli in [docs/spec/11-slaves.md](docs/spec/11-slaves.md). |
-| `YT_DLP_BIN` | Percorso del binario `yt-dlp` usato dall'agente `video` del plugin Media per catalogo canali e sottotitoli (default `yt-dlp` nel `PATH`). Vedi [yt-dlp (plugin Media)](#yt-dlp-plugin-media). |
-| `AUTOMATION`, `AUTOMATION_AGENTS`, `AUTOMATION_REQUESTS_PER_HOUR` | Porta locale per cron e script (`POST /api/v1/agents/…/messages`). Default `off`: le rotte rispondono `404`. `on` = «mi fido di ogni processo di questo utente OS». Vedi [docs/automation.md](docs/automation.md). |
+| `PORT`, `DATA_DIR`, `DB_PATH` | Dev defaults: `3000`, `<repo>/data`, `<DATA_DIR>/app.db`. |
+| `BETTER_AUTH_URL`, `TRUSTED_ORIGINS` | Public URL (Tailscale in production) or `http://127.0.0.1:3000` in dev. |
+| `BETTER_AUTH_SECRET` | Required, ≥ 32 bytes (`openssl rand -base64 32`). |
+| `SIGNUP_MODE` | `invite` (default) / `closed` / `open`; with `invite` you need `INVITE_CODE` (≥ 12 characters). |
+| `LLM_PROVIDER`, `LLM_MODEL`, `OPENCODE_API_KEY` | Pi SDK provider used by the agents. |
+| `GOOGLE_BOOKS_API_KEY` | Metadata for the Books plugin. |
+| `SECRETS_KEY` | Server key for **instance secrets** (ticket 208): 32 bytes in hex (`openssl rand -hex 32`) or base64. Optional: without it the server starts, but writing or reading a secret returns a clear error. **If you lose or change it, already-written secrets become unreadable** (they must be reloaded by hand by the owner): back it up together with `.env`, not just the DB. |
+| `SANDBOX_URL`, `SANDBOX_TOKEN` | The agents' workshop. `SANDBOX_TOKEN` is a shared HMAC secret, not a plaintext token. |
+| `SANDBOX_MODE`, `SANDBOX_BASH`, `WORKSPACES_HOST_DIR` | `single`/`agent`, global `bash` switch, **host** path of the workspaces (the supervisor needs it to mount them). |
+| `MAX_CONCURRENT_TURNS` | Cap on concurrent turns; beyond it the turn starts failed with `PROVIDER_BUSY` in chat. |
+| `AGY_BIN` | Path to the Antigravity CLI for the `agent: "agy"` slave (default `agy` in `PATH`). It also needs the Antigravity subscription login on the server; details in [docs/spec/11-slaves.md](docs/spec/11-slaves.md). |
+| `YT_DLP_BIN` | Path to the `yt-dlp` binary used by the Media plugin's `video` agent for channel catalogues and subtitles (default `yt-dlp` in `PATH`). See [yt-dlp (Media plugin)](#yt-dlp-media-plugin). |
+| `AUTOMATION`, `AUTOMATION_AGENTS`, `AUTOMATION_REQUESTS_PER_HOUR` | Local port for cron jobs and scripts (`POST /api/v1/agents/…/messages`). Default `off`: routes answer `404`. `on` = "I trust every process of this OS user". See [docs/automation.md](docs/automation.md). |
 
-Se `SANDBOX_URL`/`SANDBOX_TOKEN` mancano (o `SANDBOX_BASH=off`), nessun agente ha `bash`:
-`read`/`write` continuano a funzionare.
+If `SANDBOX_URL`/`SANDBOX_TOKEN` are missing (or `SANDBOX_BASH=off`), no agent has `bash`:
+`read`/`write` keep working.
 
-### yt-dlp (plugin Media)
+### yt-dlp (Media plugin)
 
-L'agente `video` del plugin Media usa `yt-dlp` **solo** per dati pubblici: risolvere i canali
-seguiti, leggere il catalogo leggero (id + titolo) e scaricare i **soli sottotitoli** (`it`/`en`,
-nessun audio/video, nessun `ffmpeg`). Nessuna sessione, nessun cookie. Va installato sulla
-macchina del server (stesso host del processo FuegoLAB, non nel sandbox):
+The Media plugin's `video` agent uses `yt-dlp` **only** for public data: resolving the
+followed channels, reading the light catalogue (id + title) and downloading **subtitles only**
+(`it`/`en`, no audio/video, no `ffmpeg`). No session, no cookies. It must be installed on the
+server machine (same host as the FuegoLAB process, not in the sandbox):
 
 ```bash
-uv tool install yt-dlp          # oppure: pipx install yt-dlp / py -m pip install yt-dlp
+uv tool install yt-dlp          # or: pipx install yt-dlp / py -m pip install yt-dlp
 yt-dlp --version
 ```
 
-Se non è nel `PATH`, si punta con `YT_DLP_BIN`. Aggiornamento quando YouTube cambia estrattore
-(errore di download): `uv tool upgrade yt-dlp` (o `pipx upgrade yt-dlp`). Il plugin serializza le
-chiamate e aspetta ~3 s fra una e l'altra (anti-ban); su 429/gating risponde `rate_limited` e
-l'agente si ferma. Sviluppo e test non lo richiedono: la suite usa un finto `yt-dlp`.
+If it is not in `PATH`, point to it with `YT_DLP_BIN`. Update it when YouTube changes the
+extractor (download error): `uv tool upgrade yt-dlp` (or `pipx upgrade yt-dlp`). The plugin
+serialises calls and waits ~3 s between them (anti-ban); on 429/gating it answers
+`rate_limited` and the agent stops. Development and tests do not require it: the suite uses
+a fake `yt-dlp`.
 
-### YouTube Music (`ytm`) e sessione (plugin Media)
+### YouTube Music (`ytm`) and session (Media plugin)
 
-Il wrapper `ytm` del plugin Media esegue il CLI **vendorizzato e pinnato** in
-`plugins/media/server/ytm/` (copia di `ytm.py` + `ytmlib/` della skill `youtube-music`; pin e
-hash in `plugins/media/server/ytm/PIN.json`). L'unico override è `DATA_DIR` in
-`ytmlib/config.py` (`YTM_DATA_DIR`), il pacing resta intatto. La skill non va installata sul
-server: gira tutto sulla macchina di FuegoLAB, non nel sandbox.
+The Media plugin's `ytm` wrapper runs the CLI **vendored and pinned** in
+`plugins/media/server/ytm/` (a copy of `ytm.py` + `ytmlib/` from the `youtube-music` skill;
+pin and hash in `plugins/media/server/ytm/PIN.json`). The only override is `DATA_DIR` in
+`ytmlib/config.py` (`YTM_DATA_DIR`); pacing is untouched. The skill must not be installed on
+the server: everything runs on the FuegoLAB machine, not in the sandbox.
 
-Requisiti sulla macchina del server (stesso host del processo FuegoLAB):
+Requirements on the server machine (same host as the FuegoLAB process):
 
 ```bash
 python --version        # >= 3.11
-uv --version            # https://docs.astral.sh/uv/  (oppure: pipx install uv)
+uv --version            # https://docs.astral.sh/uv/  (or: pipx install uv)
 ```
 
-`uv` esegue `plugins/media/server/ytm/ytm.py` con le dipendenze dichiarate in testa
-(PEP 723: `ytmusicapi>=1.12`, `websocket-client>=1.7`) in un ambiente effimero, senza
-installazioni Python globali. Se `uv` non è nel `PATH`, puntalo con `YTM_UV_BIN`. Per il lato
-video serve anche `yt-dlp` (sezione qui sopra). **Aggiornamento**: si sostituiscono i file in
-`plugins/media/server/ytm/` con una versione nuova della skill, si rigenera `PIN.json` e si
-rieseguono i test; il pacing in `ytmlib/config.py` non si tocca.
+`uv` runs `plugins/media/server/ytm/ytm.py` with the dependencies declared at the top
+(PEP 723: `ytmusicapi>=1.12`, `websocket-client>=1.7`) in an ephemeral environment, with no
+global Python installs. If `uv` is not in `PATH`, point to it with `YTM_UV_BIN`. The video
+side also needs `yt-dlp` (section above). **Updating**: replace the files in
+`plugins/media/server/ytm/` with a new version of the skill, regenerate `PIN.json` and rerun
+the tests; pacing in `ytmlib/config.py` is not touched.
 
-**Sessione (segreto dell'istanza).** Serve `SECRETS_KEY` (vedi sopra). Il **titolare** carica
-la sessione dal proprio PC con il login Google nella pagina vera (Chromium/Chrome/Edge con
-profilo temporaneo; se Playwright non ha il browser: `bunx playwright install chromium`):
+**Session (instance secret).** Requires `SECRETS_KEY` (see above). The **owner** loads the
+session from their own PC with the Google login in the real page (Chromium/Chrome/Edge with a
+temporary profile; if Playwright lacks the browser: `bunx playwright install chromium`):
 
 ```bash
-bun run ytm-login -- --instance "I miei media"     # nome o id dell'istanza; accetta --url, --token
-bun run ytm-login -- --instance <id> --manual --file headers.txt   # ripiego senza browser
+bun run ytm-login -- --instance "I miei media"     # name or id of the instance; also accepts --url, --token
+bun run ytm-login -- --instance <id> --manual --file headers.txt   # fallback without a browser
 ```
 
-Lo script apre `accounts.google.com/ServiceLogin?...&continue=https://music.youtube.com/`,
-quando la pagina torna su `music.youtube.com` legge il cookie jar tenendo **solo** i domini
-`youtube.com`/`music.youtube.com` (mai `.google.com`), sonda `ytcfg`, calcola
-`authorization: SAPISIDHASH …`, chiude il browser, cancella il profilo temporaneo e fa
-`PUT /api/v1/instances/:id/secrets/session`. Non stampa mai cookie, header o il valore del
-segreto. Se Google mostra l'avviso «browser non sicuro» (login dentro un browser pilotato), usa
-il ripiego `--manual`. Il ripiego `--manual` accetta il blocco header (`cookie`, `authorization`,
-`x-goog-authuser`, `origin`) o una cURL copiata da DevTools e ricalcola `SAPISIDHASH`.
+The script opens `accounts.google.com/ServiceLogin?...&continue=https://music.youtube.com/`,
+and when the page returns to `music.youtube.com` it reads the cookie jar keeping **only** the
+`youtube.com`/`music.youtube.com` domains (never `.google.com`), probes `ytcfg`, computes
+`authorization: SAPISIDHASH …`, closes the browser, deletes the temporary profile and
+`PUT /api/v1/instances/:id/secrets/session`. It never prints cookies, headers or the secret
+value. If Google shows the "browser not secure" warning (login inside an automated browser),
+use the `--manual` fallback. The `--manual` fallback accepts the header block (`cookie`,
+`authorization`, `x-goog-authuser`, `origin`) or a cURL copied from DevTools and recomputes
+`SAPISIDHASH`.
 
-Lato server il wrapper materializza `browser.json` dal segreto in
-`<DATA_DIR>/private/media/<instanceId>/` (permessi 0600, **fuori dal workspace**) e lancia il
-CLI con `YTM_DATA_DIR` puntato lì: il file e la cartella non compaiono mai in log, errori o
-risposte. Le chiamate a `ytm` sono **serializzate** (coda unica, nessun processo parallelo),
-hanno un timeout e i codici di uscita diventano errori tipizzati: `0` ok, `1` sessione morta
-(si ferma e rimanda a `ytm-login`, nessun retry), `2` errore d'uso, `3` rate limit/gating. Il
-comando `auth` del CLI non è esposto ai tool.
+On the server the wrapper materialises `browser.json` from the secret in
+`<DATA_DIR>/private/media/<instanceId>/` (0600 permissions, **outside the workspace**) and
+runs the CLI with `YTM_DATA_DIR` pointing there: the file and the folder never appear in
+logs, errors or responses. Calls to `ytm` are **serialised** (single queue, no parallel
+process), have a timeout and map exit codes to typed errors: `0` ok, `1` dead session (stops
+and points back to `ytm-login`, no retry), `2` usage error, `3` rate limit/gating. The CLI's
+`auth` command is not exposed to tools.
 
-Pannello **Sessione** del plugin (solo titolare): `GET /api/media/ytm/status` esegue `ytm doctor`
-e mostra stato (viva/morta/non impostata), data di cattura e il comando da copiare per
-rinnovarla; il valore del segreto non torna mai al client. In un'istanza condivisa la sessione
-è del titolare: i membri la usano in lettura e le scritture vanno sul suo account YouTube
-Music.
+The plugin's **Session** panel (owner only): `GET /api/media/ytm/status` runs `ytm doctor`
+and shows status (alive/dead/unset), capture date and the command to copy to renew it; the
+secret value never goes back to the client. In a shared instance the session belongs to the
+owner: members use it read-only and writes go to the owner's YouTube Music account.
 
-### Comandi
+### Commands
 
-| Comando | Cosa fa |
+| Command | What it does |
 | --- | --- |
-| `bun run dev:server` / `dev:web` | Backend Hono in watch / Vite con proxy `/api`. |
-| `bun run build:web` | Build della PWA in `web/dist`. |
-| `bun run typecheck` | `tsc --noEmit` su `shared`, `server`, `web`, `cli`. |
-| `bun test` | Suite offline completa (core, plugin, web, cli, script). |
-| `bun run plugins:gen` | Rigenera i due registry dei plugin da `plugins/*`. |
-| `bun run gate:fourth-app` | Prova su una copia temporanea del repo che una quarta app non tocchi il Core. |
-| `bun run gate:instance` | Prova che un plugin nuovo dichiara la sua istanza di default e usa `instanceId` senza toccare il Core. |
-| `bun run db:generate` | `drizzle-kit generate` per la catena **del Core**. |
-| `bun run db:migrate` | Backup (se serve) + migration Core, poi plugin. |
-| `bun run smoke` / `test:contract` | Prove contro Pi SDK vero (rete + chiave API). |
-| `bun run reset:workspace <userId> <agentId>` | Svuota `lib/ bin/ node_modules/ .cache` di un workspace, senza toccare note e output. |
+| `bun run dev:server` / `dev:web` | Hono backend in watch mode / Vite with `/api` proxy. |
+| `bun run build:web` | Build the PWA into `web/dist`. |
+| `bun run typecheck` | `tsc --noEmit` on `shared`, `server`, `web`, `cli`. |
+| `bun test` | Full offline suite (core, plugins, web, cli, scripts). |
+| `bun run plugins:gen` | Regenerate the two plugin registries from `plugins/*`. |
+| `bun run gate:fourth-app` | Proves on a temporary copy of the repo that a fourth app does not touch the Core. |
+| `bun run gate:instance` | Proves a new plugin declares its default instance and uses `instanceId` without touching the Core. |
+| `bun run db:generate` | `drizzle-kit generate` for the **Core** chain. |
+| `bun run db:migrate` | Backup (if needed) + Core migrations, then plugins. |
+| `bun run smoke` / `test:contract` | Runs against the real Pi SDK (network + API key). |
+| `bun run reset:workspace <userId> <agentId>` | Wipes `lib/ bin/ node_modules/ .cache` of a workspace, leaving notes and output alone. |
 
 ---
 
-## Test, smoke ed E2E
+## Tests, smoke and E2E
 
-- **`bun test`** — offline, senza rete e senza chiavi: DB SQLite temporanei, `FakeAgentSession`,
-  fixture Google Books. Include i **golden transcript SSE**
-  (`server/src/core/__tests__/fixtures/golden/`, rigenerabili con
-  `GOLDEN_UPDATE=1 bun test src/core/__tests__/goldenTranscript.test.ts` da `server/`), il
-  property-based sul reducer SSE, i test di caos/backpressure, i test del **confine dei
-  plugin** (import graph + scoped db) e l'allineamento dei registry generati
-  (`scripts/__tests__/genPluginRegistry.test.ts`). Include lo scenario end-to-end degli
-  **slave in background** (pi + finto `agy`, senza rete):
-  `bun test server/src/core/slaves/__tests__/e2e.test.ts` (vedi
-  [docs/spec/11-slaves.md](docs/spec/11-slaves.md)), e lo scenario end-to-end della
-  **condivisione** (due membri sullo stesso viaggio: istanza, chat con autore, HITL proposto
-  da A e confermato da B, isolamento 404/403, uscita del membro):
-  `bun test server/src/core/instances/__tests__/sharingE2E.test.ts`. Include anche lo scenario
-  end-to-end delle **notifiche** (menzione, presenza, artefatto, HITL, membro, potatura,
-  preferenze, Web Push con sender finto):
+- **`bun test`** — offline, no network, no keys: temporary SQLite DBs, `FakeAgentSession`,
+  Google Books fixtures. It includes the **golden SSE transcripts**
+  (`server/src/core/__tests__/fixtures/golden/`, regenerable with
+  `GOLDEN_UPDATE=1 bun test src/core/__tests__/goldenTranscript.test.ts` from `server/`), the
+  property-based test on the SSE reducer, chaos/backpressure tests, the **plugin boundary**
+  tests (import graph + scoped db) and the alignment of the generated registries
+  (`scripts/__tests__/genPluginRegistry.test.ts`). It includes the end-to-end scenario for
+  **background slaves** (pi + fake `agy`, no network):
+  `bun test server/src/core/slaves/__tests__/e2e.test.ts` (see
+  [docs/spec/11-slaves.md](docs/spec/11-slaves.md)), and the **sharing** end-to-end scenario
+  (two members on the same trip: instance, chat with author, HITL proposed by A and confirmed
+  by B, 404/403 isolation, member leaving):
+  `bun test server/src/core/instances/__tests__/sharingE2E.test.ts`. It also includes the
+  **notifications** end-to-end scenario (mention, presence, artifact, HITL, member, pruning,
+  preferences, Web Push with a fake sender):
   `bun test server/src/core/notifications/__tests__/notificationsE2E.test.ts`
-  (vedi [docs/spec/12-notifiche.md](docs/spec/12-notifiche.md)).
-- **`bun run test:contract`** — parla con `@earendil-works/pi-coding-agent` vero e verifica le
-  assunzioni del session host (tool attivi esatti, fine turno su `agent_settled`,
-  `getContextUsage().tokens`, `abort()` che risolve, compaction). Senza chiave API esce 0 con
-  `skipped`: non va messo in CI senza segreti.
-- **`bun run smoke`** — copia isolata di `~/.pi/agent` (o `AGENT_DIR`) e un turno reale.
-- **`scripts/e2e.sh`** — flusso `curl` contro `BASE_URL`: signup/login → chat → `turn_end` →
-  `pending_actions` → confirm → `GET /api/books`. Senza chiavi si può far girare prima il
-  finto: `bun run server/scripts/e2e-fake-server.ts`.
-- **`scripts/e2e-sharing.sh`** — flusso `curl` della **condivisione** contro `BASE_URL`: tre
-  utenti registrati (A, B, C), A crea «Cracovia con Marco» dall'app Viaggi, aggiunge B, chat
-  condivisa con bolle e autori, A chiede una tappa → il Pianificatore propone → **B conferma**
-  (`proposto da A · confermato da B`), B non amministra (403), C non vede nulla (404), A toglie
-  B e per B spariscono istanza, chat, giorni, tappe e file. Senza chiavi si lancia prima il
-  finto: `bun run server/scripts/e2e-sharing-fake-server.ts`.
-- **`bun run gate:fourth-app`** — il test più importante per l'estensibilità: materializza il
-  plugin `notes` da `scripts/fixtures/fourth-app/`, rigenera i registry e pretende che
-  `typecheck` e `bun test` passino con **zero** modifiche sotto `server/src/core/` e
-  `web/src/core/` (a parte i due file generati).
-- **`bun run gate:instance`** — il gate del **modello a istanze**: materializza il plugin
-  `journal` da `scripts/fixtures/gate-instance/` (dichiara `defaultInstanceName` in manifest e
-  server, usa `instanceId`), rigenera i registry, fa `typecheck`, esegue il controllo runtime
-  (l'istanza di default nasce al primo uso, A e B condividono lo stesso diario, C riceve 404) e
-  pretende **zero** modifiche sotto `server/src/core/` e `web/src/core/` (a parte i registry
-  generati). Il modello è descritto in
-  [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Istanze, membri e `instanceId`».
+  (see [docs/spec/12-notifiche.md](docs/spec/12-notifiche.md)).
+- **`bun run test:contract`** — talks to the real `@earendil-works/pi-coding-agent` and checks
+  the session host assumptions (exact active tools, end of turn on `agent_settled`,
+  `getContextUsage().tokens`, `abort()` that resolves, compaction). Without an API key it
+  exits 0 with `skipped`: do not put it in CI without secrets.
+- **`bun run smoke`** — isolated copy of `~/.pi/agent` (or `AGENT_DIR`) and one real turn.
+- **`scripts/e2e.sh`** — `curl` flow against `BASE_URL`: signup/login → chat → `turn_end` →
+  `pending_actions` → confirm → `GET /api/books`. Without keys you can run the fake first:
+  `bun run server/scripts/e2e-fake-server.ts`.
+- **`scripts/e2e-sharing.sh`** — `curl` flow for **sharing** against `BASE_URL`: three
+  registered users (A, B, C), A creates "Cracovia con Marco" from the Trips app, adds B,
+  shared chat with bubbles and authors, A asks for a stop → the Planner proposes → **B
+  confirms** (`proposed by A · confirmed by B`), B is not an admin (403), C sees nothing
+  (404), A removes B and for B the instance, chat, days, stops and files disappear. Without
+  keys, run the fake first: `bun run server/scripts/e2e-sharing-fake-server.ts`.
+- **`bun run gate:fourth-app`** — the most important test for extensibility: materialises the
+  `notes` plugin from `scripts/fixtures/fourth-app/`, regenerates the registries and demands
+  that `typecheck` and `bun test` pass with **zero** changes under `server/src/core/` and
+  `web/src/core/` (apart from the two generated files).
+- **`bun run gate:instance`** — the gate of the **instance model**: materialises the `journal`
+  plugin from `scripts/fixtures/gate-instance/` (declares `defaultInstanceName` in manifest
+  and server, uses `instanceId`), regenerates the registries, runs `typecheck`, exercises the
+  runtime check (the default instance is created on first use, A and B share the same diary,
+  C receives 404) and demands **zero** changes under `server/src/core/` and `web/src/core/`
+  (apart from the generated registries). The model is described in
+  [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §"Instances, members and `instanceId`".
 
 ---
 
-## Slave in background (delega tra agenti)
+## Background slaves (delegation between agents)
 
-Un agente **master** può lanciare **slave in background** e farsi risvegliare quando
-finiscono: è il protocollo di `slaves` (Herdr) implementato come servizio del Core
-(`server/src/core/slaves/**`), generico e riusabile. Un plugin dichiara solo *chi* può
-delegare con `policy: { slaveTools: true }`; senza il flag i tool master non esistono nella
-sessione.
+A **master** agent can spawn **background slaves** and be woken up when they finish: it is the
+`slaves` protocol (Herdr) implemented as a Core service (`server/src/core/slaves/**`),
+generic and reusable. A plugin only declares *who* may delegate with
+`policy: { slaveTools: true }`; without the flag the master tools do not exist in the session.
 
-- **Tool del master** — `slave_spawn(name, brief, agent?, effort?)`, `slave_check()`
-  (drena la mailbox), `slave_wait(name?, all?, timeout_ms?)` (blocca una volta, non un
-  loop), `slave_show(name)`, `slave_answer(name, text)`, `slave_release(name)`.
-- **Tool del worker** (solo nella sessione dello slave pi) — `slave_done(outcome, body)`,
+- **Master tools** — `slave_spawn(name, brief, agent?, effort?)`, `slave_check()`
+  (drains the mailbox), `slave_wait(name?, all?, timeout_ms?)` (blocks once, not a loop),
+  `slave_show(name)`, `slave_answer(name, text)`, `slave_release(name)`.
+- **Worker tools** (only in the pi slave session) — `slave_done(outcome, body)`,
   `slave_progress(message)`, `slave_note(text)`, `slave_ask(question, options?)`.
-- **Due agenti slave** — `"pi"` (default): sessione Pi isolata in memoria che eredita il
-  master (stessi tool del plugin, workspace, policy, `effort` = `thinkingLevel` default
-  `low`), senza i tool slave del master (niente ricorsione), più i tool worker;
-  `"agy"`: processo one-shot del CLI Antigravity (`agy --dangerously-skip-permissions
-  --effort <e> -p …`) nel workspace, senza protocollo tool.
-- **File nel workspace** — il Core scrive il brief in `slaves/<runId>.brief.md`; il report
-  (canale del risultato) è `slaves/<runId>.md` e il Core lo scrive dal `body` di
-  `slave_done` (o dall'output di agy) se manca. Per agy l'esito si legge dall'ultima riga
-  `REPORT: succeeded|failed - <sintesi>`.
-- **Risveglio** — `slave_done` e `slave_ask` accodano un messaggio in chat e chiudono
-  l'attesa in `agent_waits`; se la chat è occupata il messaggio resta durevole in
-  `chat_queue` e riparte al drain del turno finito. `slave_progress` e `slave_note`
-  restano in mailbox senza svegliare nessuno.
-- **Limiti** — massimo **4** slave in parallelo per master (pi e agy insieme; il quinto è
-  rifiutato con errore chiaro), cap del report **50 KB** (troncato con nota), niente
-  ricorsione, timeout di agy 10 minuti.
-- **`agy` sul server** — prerequisiti: CLI Antigravity installato (`agy` nel `PATH` oppure
-  `AGY_BIN`) e login con l'**abbonamento Antigravity**. Lo slave agy consuma
-  l'abbonamento, non i token del provider FuegoLAB (nessuna riga `[model]`); se manca o non
-  parte, `slave_spawn` fallisce con un errore chiaro. In test si usa un finto `agy` senza
-  rete.
+- **Two slave agents** — `"pi"` (default): an isolated in-memory Pi session that inherits the
+  master (same plugin tools, workspace, policy, `effort` = `thinkingLevel`, default `low`),
+  without the master's slave tools (no recursion), plus the worker tools;
+  `"agy"`: a one-shot process of the Antigravity CLI (`agy --dangerously-skip-permissions
+  --effort <e> -p …`) in the workspace, with no tool protocol.
+- **Files in the workspace** — the Core writes the brief to `slaves/<runId>.brief.md`; the
+  report (the result channel) is `slaves/<runId>.md` and the Core writes it from the `body` of
+  `slave_done` (or from agy's output) if the slave did not. For agy the outcome is read from
+  the last line `REPORT: succeeded|failed - <summary>`.
+- **Wake-up** — `slave_done` and `slave_ask` queue a message in chat and close the wait in
+  `agent_waits`; if the chat is busy the message stays durable in `chat_queue` and resumes
+  when the finished turn drains. `slave_progress` and `slave_note` stay in the mailbox without
+  waking anyone.
+- **Limits** — at most **4** parallel slaves per master (pi and agy together; the fifth is
+  refused with a clear error), report cap **50 KB** (truncated with a note), no recursion,
+  agy timeout 10 minutes.
+- **`agy` on the server** — prerequisites: Antigravity CLI installed (`agy` in `PATH` or
+  `AGY_BIN`) and login with the **Antigravity subscription**. The agy slave consumes the
+  subscription, not FuegoLAB's provider tokens (no `[model]` line); if it is missing or fails
+  to start, `slave_spawn` fails with a clear error. Tests use a fake `agy` with no network.
 
-Protocollo completo, limiti, prerequisiti e prova end-to-end (scenario 1–6 in
+Full protocol, limits, prerequisites and end-to-end proof (scenarios 1–6 in
 `server/src/core/slaves/__tests__/e2e.test.ts`): [docs/spec/11-slaves.md](docs/spec/11-slaves.md).
 
 ---
 
-## Notifiche: inbox, presenza, Web Push
+## Notifications: inbox, presence, Web Push
 
-Un avviso per persona, con memoria (letto/non letto), generato da un fatto che la riguarda:
-una **menzione** in chat, un **artefatto** salvato dall'agente, una **proposta HITL**
-dell'agente, l'**aggiunta o rimozione** da un'istanza. È un servizio del **Core**
-(`server/src/core/notifications/**`, `presence/**`, `push/**`): nessun plugin lo possiede,
-i plugin lo chiamano con `notify()`.
+One notice per person, with memory (read/unread), generated by a fact that concerns them: a
+**mention** in chat, an **artifact** saved by the agent, an **HITL proposal** from the agent,
+being **added to or removed from** an instance. It is a **Core** service
+(`server/src/core/notifications/**`, `presence/**`, `push/**`): no plugin owns it; plugins call
+it with `notify()`.
 
-- **Dove si vede** — nel **popup notifiche** del launcher (solo il giorno corrente, una
-  notifica per pagina; il click la segna letta e apre il bersaglio), nei **pallini** con il
-  numero delle non lette (rail, istanze, chat) e come **Web Push**; i quattro interruttori
-  per tipo e l'interruttore del push stanno nelle impostazioni.
-- **Non si genera** per ciò che la persona **sta guardando**: il client manda un battito di
-  presenza (`POST /api/presence`, TTL 45 s) e la notifica su quella chat/artefatto/istanza
-  non nasce; né per un tipo spento nelle preferenze (né riga né push).
-- **Inbox di oggi** — `GET /api/notifications` restituisce le proprie di oggi con
-  `unreadCount` e **pota** tutto ciò che è di ieri (letta o no): non c'è storico oltre il
-  giorno. L'inbox derivato `GET /api/inbox` (HITL in attesa + run di routine) resta per il
-  popup che accoppia la card HITL alla sua notifica.
-- **Web Push** — abbonamenti per dispositivo (`/api/push/subscriptions`), chiavi VAPID in
-  `.env` (senza, il push è spento e l'inbox funziona lo stesso), service worker
+- **Where you see it** — in the launcher's **notification popup** (current day only, one
+  notification per page; clicking marks it read and opens the target), in the **dots** with
+  the unread count (rail, instances, chat) and as **Web Push**; the four per-type toggles and
+  the push switch live in the settings.
+- **Not generated** for what the person **is looking at**: the client sends a presence
+  heartbeat (`POST /api/presence`, 45 s TTL) and the notification for that chat/artifact/
+  instance is not created; nor for a type switched off in the preferences (no row, no push).
+- **Today's inbox** — `GET /api/notifications` returns your own for today with `unreadCount`
+  and **prunes** everything from yesterday (read or not): there is no history beyond the day.
+  The derived inbox `GET /api/inbox` (pending HITL + routine runs) stays for the popup that
+  pairs the HITL card with its notification.
+- **Web Push** — per-device subscriptions (`/api/push/subscriptions`), VAPID keys in `.env`
+  (without them push is off and the inbox still works), service worker
   `web/public/push-sw.js`.
-- **Prova end-to-end** (scenario 1–8: menzione, presenza, artefatto, HITL, membro, potatura,
-  preferenze, Web Push con sender finto, senza rete né chiavi LLM):
+- **End-to-end proof** (scenarios 1–8: mention, presence, artifact, HITL, member, pruning,
+  preferences, Web Push with a fake sender, no network and no LLM keys):
   `bun test server/src/core/notifications/__tests__/notificationsE2E.test.ts`.
 
-Rotte, modello, matrice di soppressione della presenza e limiti:
+Routes, model, presence suppression matrix and limits:
 [docs/spec/12-notifiche.md](docs/spec/12-notifiche.md).
 
-## Briefing: il morning briefing
+## Briefing: the morning briefing
 
-L'app **Briefing** (`briefing`) è il morning briefing della mattina: un solo agente, il
-**Curatore**, legge gli item nuovi delle fonti (RSS/Atom e canali YouTube, due tier:
-`important` e `normal`) e scrive il **briefing di oggi** come **artefatto** —
-`briefings/AAAA-MM-GG.md` nel workspace dell'istanza — visibile nella superficie
-**Artefatti** (il terzo pannello del Core) e reso dal motore ricco condiviso: markdown,
-widget OpenUI, mermaid, HTML sanificato, embed YouTube, anteprima dei link.
+The **Briefing** app (`briefing`) is the morning briefing: a single agent, the **Curator**,
+reads the new items of the sources (RSS/Atom and YouTube channels, two tiers: `important` and
+`normal`) and writes **today's briefing** as an **artifact** — `briefings/YYYY-MM-DD.md` in the
+instance workspace — visible in the **Artifacts** surface (the Core's third panel) and
+rendered by the shared rich engine: markdown, OpenUI widgets, mermaid, sanitised HTML, YouTube
+embeds, link previews.
 
-- **Fonti e fetch** — `plugins/briefing/` con due tabelle (`briefing_sources`,
-  `briefing_items`): il job di fetch è deterministico (conditional GET con ETag, finestra
-  dall'ultimo fetch riuscito, 24–48h; un secondo fetch non duplica). Le fonti si aggiungono
-  dal pannello **Fonti** (con discovery: incolli l'URL del sito o del canale) o in chat col
-  Curatore.
-- **Routine 06:00** — alla nascita dell'istanza il Core le crea la routine di default
-  (`curator`, `0 6 * * *`, `Europe/Rome`): `beforeRun` = fetch, poi il Curatore scrive il
-  briefing. La stessa cosa a mano: «fammi il briefing di oggi» in chat oppure «Genera
-  adesso» nel pannello.
-- **Artefatti come documenti** — il Curatore lo scrive con `write` e lo registra con
-  `save_artifact` (tool del Core): un artefatto è un documento del workspace, il file è la
-  verità; stesso path = stesso artefatto (aggiorna, non duplica). La **notifica** in inbox
-  (`type: artifact`) arriva solo alla prima creazione e solo se non stai guardando (battito
-  di presenza); l'aggiornamento è silenzioso. Anche a giornata vuota il file esiste e dice
-  «Niente di rilevante oggi».
-- **La skill del Curatore** — `skills/briefing/` nel workspace (seminata dal plugin, in
-  sola lettura): `SKILL.md` con la procedura e le reference (`fonti`, `redazione`,
-  `approfondimenti`), a divulgazione progressiva; il prompt resta breve.
-- **E2E offline** (nessuna rete, nessuna chiave LLM):
+- **Sources and fetch** — `plugins/briefing/` with two tables (`briefing_sources`,
+  `briefing_items`): the fetch job is deterministic (conditional GET with ETag, window from
+  the last successful fetch, 24–48 h; a second fetch does not duplicate). Sources are added
+  from the **Sources** panel (with discovery: paste the site or channel URL) or in chat with
+  the Curator.
+- **06:00 routine** — when the instance is created the Core creates its default routine
+  (`curator`, `0 6 * * *`, `Europe/Rome`): `beforeRun` = fetch, then the Curator writes the
+  briefing. The same by hand: "fammi il briefing di oggi" in chat or "Genera adesso" in the
+  panel.
+- **Artifacts as documents** — the Curator writes it with `write` and registers it with
+  `save_artifact` (a Core tool): an artifact is a workspace document, the file is the truth;
+  same path = same artifact (updates, does not duplicate). The **notification** in the inbox
+  (`type: artifact`) arrives only on first creation and only if you are not looking (presence
+  heartbeat); an update is silent. Even on an empty day the file exists and says
+  "Niente di rilevante oggi".
+- **The Curator's skill** — `skills/briefing/` in the workspace (seeded by the plugin,
+  read-only): `SKILL.md` with the procedure and the references (`fonti`, `redazione`,
+  `approfondimenti`), progressively disclosed; the prompt stays short.
+- **Offline E2E** (no network, no LLM keys):
 
   ```bash
-  bun test plugins/briefing/server/__tests__/briefingE2E.test.ts        # scenario 1–6
-  bun test web/src/core/markdown/__tests__/briefingRichRender.test.tsx  # il documento nel renderer
+  bun test plugins/briefing/server/__tests__/briefingE2E.test.ts        # scenarios 1–6
+  bun test web/src/core/markdown/__tests__/briefingRichRender.test.tsx  # the document in the renderer
   ```
 
-Dettagli e contratto (artefatti-documento, `save_artifact`, renderer, skill):
-[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio: il plugin Briefing».
+Details and contract (document-artifacts, `save_artifact`, renderer, skill):
+[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §"Case study: the Briefing plugin".
 
 ---
 
-## Studio: le lezioni come artefatti
+## Studio: lessons as artifacts
 
-L'app **Studio** (`studio`) è il **plugin minimale** (ticket 205): un solo agente,
-l'**Insegnante**, e la sua skill — **zero tabelle, zero rotte, zero pannello**
-(`plugins/studio/`: `capabilities` coi soli prefissi riservati, nessuna migration,
-`createTools: () => []`). Le fonti stanno in `inbox/` nel workspace dell'istanza, le lezioni
-sono **artefatti** del Core in `studio/<materia>/NN-slug.md` e si leggono nella superficie
-**Artefatti** (raggruppata per cartella, filtrabile per tag e stato, ordinata per data o
-`order`). L'istanza di default nasce col nome **«Studio»** (`inst-studio-<userId>`).
+The **Studio** app (`studio`) is the **minimal plugin** (ticket 205): a single agent, the
+**Teacher**, and its skill — **zero tables, zero routes, zero panel**
+(`plugins/studio/`: `capabilities` with reserved prefixes only, no migration,
+`createTools: () => []`). Sources live in `inbox/` in the instance workspace, lessons are Core
+**artifacts** in `studio/<subject>/NN-slug.md` and are read in the **Artifacts** surface
+(grouped by folder, filterable by tag and status, sorted by date or `order`). The default
+instance is created with the name **"Studio"** (`inst-studio-<userId>`).
 
-- **Caricare una fonte** — i file arrivano in **`inbox/`** col pannello File (upload in
-  `POST /api/workspace/upload?appId=studio&agentId=insegnante&instanceId=…`): l'Insegnante ha
-  la shell (`toolbox.sandbox: true`), quindi il server accetta **qualsiasi formato** (fino a
-  20 MB) e lui lo converte. Testo, markdown e codice li legge con `read`; i **PDF** `read`
-  non li interpreta, si convertono con `bash` (`pdftotext -layout inbox/reti.pdf out/reti.txt`
-  oppure `pypdf`), e le conversioni restano in `out/`/`notes/`. `inbox/` è dell'utente: si
-  legge, non si scrive.
-- **L'Insegnante e le sue skill** — il prompt è breve e nomina due skill, entrambe a
-  **divulgazione progressiva** (nel prompt solo nome, descrizione e path; il corpo si legge
-  con `read` quando serve):
-  - `studio`, del plugin (`skillSeeds` → `<workspace>/skills/studio/SKILL.md` + reference
-    `fonti`, `lezione`, `esempi`): il mestiere dell'Insegnante — fonti e `fonti.md`, PDF via
-    `bash`, struttura della lezione (callout, tabelle, mermaid, formule, widget), bozza o
-    pubblicata;
-  - `artefatti`, **condivisa** (la semina il Core una volta per server in
-    `<DATA>/workspaces/_shared/skills/artefatti/`, visibile a ogni istanza): la convenzione
-    degli artefatti — una cartella per obiettivo, il prefisso d'ordine nel nome, il
-    frontmatter e `save_artifact`.
-- **La convenzione degli artefatti** — una cartella per **materia**
-  (`studio/reti/`, `studio/python/`) e lezioni `NN-slug.md` con `order` allineato al
-  prefisso. Il **frontmatter** in testa al file è la verità delle proprietà: `title`,
-  `date` (`AAAA-MM-GG`), `tags` (es. `[reti, protocolli]`), `status` (`bozza` di default,
-  diventa `pubblicata` quando la persona lo chiede in chat) e `order`. L'Insegnante scrive il
-  file con `write` e lo registra con `save_artifact({ path })` (tool del Core): stesso path =
-  stesso artefatto (aggiorna, non duplica). `studio/<materia>/fonti.md` è l'indice delle
-  fonti (nome, tipo, cosa se n'è tratto, letto sì/no): un file di servizio, **non** un
-  artefatto. Scrive solo in `notes/`, `scripts/`, `out/`, `studio/`; `inbox/` e `skills/` sono
-  in sola lettura.
-- **Selezione → «chiedi all'agente»** — in una lezione si seleziona un passaggio: la
-  superficie offre «Spiega» / «Chiedi all'agente» e lascia nel composer della chat il
-  messaggio precompilato da `composeArtifactQuestion` (ticket 203) — la citazione in blocco,
-  l'istruzione, `Artefatto: <titolo> — <path>` e `Sezione: <heading più vicino>`. La bozza si
-  può correggere e si invia a mano; l'Insegnante risponde su quel passaggio.
-- **Corpus code-teacher** — `bun run --cwd plugins/studio seed -- [--instance <id>]` importa
-  una volta `data/lessons/**/*.md` come artefatti in `studio/<sezione>/` col frontmatter
-  derivato (`title` dal primo H1, `date` dal mtime, `tags` dalla sezione, `order` dal
-  prefisso, `status: pubblicata`) e copia le immagini accanto; il markdown (callout, tabelle,
-  mermaid, formule) resta com'è. Dettagli e mappatura: [plugins/studio/README.md](plugins/studio/README.md).
-- **E2E offline** (nessuna rete, nessuna chiave LLM, agente finto coi tool veri e un finto
-  `pdftotext` dietro un finto sandbox):
+- **Uploading a source** — files arrive in **`inbox/`** through the Files panel (upload to
+  `POST /api/workspace/upload?appId=studio&agentId=insegnante&instanceId=…`): the Teacher has
+  the shell (`toolbox.sandbox: true`), so the server accepts **any format** (up to 20 MB) and
+  the agent converts it. Text, markdown and code are read with `read`; `read` does not
+  interpret **PDFs**, they are converted with `bash` (`pdftotext -layout inbox/reti.pdf
+  out/reti.txt` or `pypdf`), and the conversions stay in `out/`/`notes/`. `inbox/` belongs to
+  the user: it is read, not written.
+- **The Teacher and its skills** — the prompt is short and names two skills, both
+  **progressively disclosed** (in the prompt only name, description and path; the body is read
+  with `read` when needed):
+  - `studio`, from the plugin (`skillSeeds` → `<workspace>/skills/studio/SKILL.md` + references
+    `fonti`, `lezione`, `esempi`): the Teacher's craft — sources and `fonti.md`, PDFs via
+    `bash`, lesson structure (callouts, tables, mermaid, formulas, widgets), draft or
+    published;
+  - `artefatti`, **shared** (the Core seeds it once per server in
+    `<DATA>/workspaces/_shared/skills/artefatti/`, visible to every instance): the artifact
+    convention — one folder per goal, the ordering prefix in the name, frontmatter and
+    `save_artifact`.
+- **The artifact convention** — one folder per **subject** (`studio/reti/`, `studio/python/`)
+  and lessons `NN-slug.md` with `order` matching the prefix. The **frontmatter** at the top of
+  the file is the truth of the properties: `title`, `date` (`YYYY-MM-DD`), `tags` (e.g.
+  `[reti, protocolli]`), `status` (`bozza` by default, becomes `pubblicata` when the person
+  asks in chat) and `order`. The Teacher writes the file with `write` and registers it with
+  `save_artifact({ path })` (Core tool): same path = same artifact (updates, not duplicates).
+  `studio/<subject>/fonti.md` is the source index (name, type, what was drawn from it, read
+  yes/no): a service file, **not** an artifact. It writes only in `notes/`, `scripts/`, `out/`,
+  `studio/`; `inbox/` and `skills/` are read-only.
+- **Selection → "ask the agent"** — in a lesson you select a passage: the surface offers
+  "Spiega" / "Chiedi all'agente" and leaves in the chat composer the message pre-filled by
+  `composeArtifactQuestion` (ticket 203) — the quote as a block, the instruction,
+  `Artefatto: <titolo> — <path>` and `Sezione: <nearest heading>`. The draft can be edited and
+  sent by hand; the Teacher answers about that passage.
+- **Code-teacher corpus** — `bun run --cwd plugins/studio seed -- [--instance <id>]` imports
+  once `data/lessons/**/*.md` as artifacts in `studio/<section>/` with derived frontmatter
+  (`title` from the first H1, `date` from mtime, `tags` from the section, `order` from the
+  prefix, `status: pubblicata`) and copies images alongside; the markdown (callouts, tables,
+  mermaid, formulas) is left as is. Details and mapping: [plugins/studio/README.md](plugins/studio/README.md).
+- **Offline E2E** (no network, no LLM keys, fake agent with the real tools and a fake
+  `pdftotext` behind a fake sandbox):
 
   ```bash
-  bun test plugins/studio/server/__tests__/studioE2E.test.ts        # scenario 1–6: fonti → lezione → artefatto → selezione → chat
-  bun test plugins/studio/web/__tests__/studioLibrary.test.ts       # raggruppamento, filtri, ordine dalla superficie
-  bun test plugins/studio/web/__tests__/studioRichRender.test.tsx   # il corpus importato reso: callout, tabella, mermaid, formula
+  bun test plugins/studio/server/__tests__/studioE2E.test.ts        # scenarios 1–6: sources → lesson → artifact → selection → chat
+  bun test plugins/studio/web/__tests__/studioLibrary.test.ts       # grouping, filters, order from the surface
+  bun test plugins/studio/web/__tests__/studioRichRender.test.tsx   # the imported corpus rendered: callouts, tables, mermaid, formula
   ```
 
-Dettagli e contratto (plugin minimale, skill seminata, artefatti con frontmatter, lettura
-delle skill condivise): [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Caso di studio:
-il plugin Studio».
+Details and contract (minimal plugin, seeded skill, artifacts with frontmatter, reading shared
+skills): [docs/spec/08-plugins.md](docs/spec/08-plugins.md) §"Case study: the Studio plugin".
 
 ---
 
-## Fitness: due agenti, due pannelli e il catalogo alimenti
+## Fitness: two agents, two panels and the food catalogue
 
-L'app **Fitness** (`fitness`, `plugins/fitness/`) ha due agenti in squadra — **Coach
-Palestra** (`gym-coach`) e **Nutrizionista** (`dietitian`) — ognuno col **suo pannello**:
-`Palestra` (Allenamento · Storico · Metriche · Corpo) e `Nutrizione` (Oggi · Piano · Ricette
-· Corpo), con la vista **Corpo** condivisa. I dati (profilo, check-in, schede, piani, pasti)
-sono dell'istanza: «Palestra» è un'istanza **personale** (vedi `docs/spec/03-fitness.md`).
+The **Fitness** app (`fitness`, `plugins/fitness/`) has two agents on the team — **Gym Coach**
+(`gym-coach`) and **Dietitian** (`dietitian`) — each with **its own panel**: `Palestra`
+(Training · History · Metrics · Body) and `Nutrizione` (Today · Plan · Recipes · Body), with a
+shared **Body** view. The data (profile, check-ins, schedules, plans, meals) belong to the
+instance: "Palestra" is a **personal** instance (see `docs/spec/03-fitness.md`).
 
-**Catalogo alimenti** (`foods`): si carica **da solo** alla prima richiesta utile di
-un'istanza senza alimenti base — `ensureFoodCatalogue` prova il **CREA eTCA 2019** (900
-alimenti italiani, scaricati dal mirror Kaggle, 30 s di timeout) e, se la rete manca o il
-download fallisce, semina la base **USDA FoodData Central** committata (65 voci CC0). È
-idempotente: un secondo avvio non ri-importa. Gli alimenti **confezionati** si risolvono col
-**barcode** via Open Food Facts (la riga entra in `foods` solo se i macro sono coerenti:
-`kcal ≈ 4·P + 4·C + 9·G`, scarto ≤ 25%); gli alimenti **custom** stanno per istanza.
-Attribuzione in UI (pannello Nutrizione): CREA eTCA 2019 · USDA · Open Food Facts (ODbL).
+**Food catalogue** (`foods`) loads **by itself** on the first useful request from an instance
+without base foods — `ensureFoodCatalogue` tries the **CREA eTCA 2019** (900 Italian foods,
+downloaded from the Kaggle mirror, 30 s timeout) and, if the network is missing or the
+download fails, seeds the committed **USDA FoodData Central** base (65 CC0 entries). It is
+idempotent: a second start does not re-import. **Packaged** foods are resolved by **barcode**
+through Open Food Facts (the row enters `foods` only if the macros are consistent:
+`kcal ≈ 4·P + 4·C + 9·G`, deviation ≤ 25%); **custom** foods live per instance.
+Attribution in the UI (Nutrition panel): CREA eTCA 2019 · USDA · Open Food Facts (ODbL).
 
-Reimportare a mano (facoltativo):
+Re-import by hand (optional):
 
 ```bash
-bun run --cwd plugins/fitness/server seed:base   # base USDA (65, CC0)
-bun run --cwd plugins/fitness/server seed:crea   # CREA (900) dal mirror Kaggle
+bun run --cwd plugins/fitness/server seed:base   # USDA base (65, CC0)
+bun run --cwd plugins/fitness/server seed:crea   # CREA (900) from the Kaggle mirror
 ```
 
-**Licenza CREA**: i dati CREA si possono usare citando la fonte ma **non** si committano nel
-repo — per questo arrivano da script/download e non come dump (vedi
+**CREA licence**: CREA data may be used with source attribution but **must not** be committed
+to the repo — that is why they come from a script/download and not as a dump (see
 `docs/research/food-data.md`).
 
 ---
 
-## Media: YouTube Music e video, due agenti e due pannelli
+## Media: YouTube Music and video, two agents and two panels
 
-L'app **Media** (`media`, `plugins/media/`) è il **motore unico** con **due agenti** nella
-stessa istanza («I miei media», `inst-media-<userId>`): dati dell'istanza — catalogo per
-`videoId`, raccolte, canali seguiti — e ogni modifica all'account YouTube Music è una
-**proposta** da confermare, mai una scrittura diretta. Tutto gira **sul server**: il plugin
-chiama i CLI sulla macchina di FuegoLAB, non nel sandbox.
+The **Media** app (`media`, `plugins/media/`) is the **single engine** with **two agents** in
+the same instance ("I miei media", `inst-media-<userId>`): instance data — catalogue by
+`videoId`, collections, followed channels — and every change to the YouTube Music account is a
+**proposal** to confirm, never a direct write. Everything runs **on the server**: the plugin
+calls the CLIs on the FuegoLAB machine, not in the sandbox.
 
-- **`musica`** (YouTube Music, con la sessione dell'istanza) — legge (`media_search`,
+- **`musica`** (YouTube Music, with the instance session) — reads (`media_search`,
   `media_get_library`, `media_get_history`, `media_list_collections`,
-  `media_get_collection`) e propone (`media_propose_collection`: creare / aggiornare /
-  aggiungere / togliere / cancellare una raccolta, anche collegando una playlist già
-  esistente; `media_propose_like`: like / unlike). La card HITL mostra i **titoli**; alla
-  conferma l'handler chiama `ytm` e aggiorna raccolta e catalogo, all'annulla non tocca
-  niente. Non ha né file né comandi: quello che sa fare passa dai suoi tool.
-- **`video`** (tutto pubblico, **senza** sessione) — canali seguiti (`media_list_channels`,
-  `media_add_channel` da URL o handle `@nome`, `media_remove_channel`),
-  `media_channel_videos` (id + titolo, entrano nel catalogo come `kind: video`),
-  `media_transcribe` (solo sottotitoli `it`/`en` con `yt-dlp`, mai audio/video; il markdown
-  pulito finisce in `out/transcripts/<videoId>.md`, il riassunto lo fa in chat leggendo il
-  file) e `media_propose_music` (quando la trascrizione nomina un artista, una proposta
-  `origin: video` che il `musica` riprende). Ha il workspace (legge la trascrizione, salva i
-  riassunti come **artefatti** con `write` + `save_artifact`), non la shell.
-- **Il pannello segue l'agente attivo** — nel rail si passa da **Musica** (raccolte con i
-  brani, coda delle proposte in attesa, scheda **Sessione** con lo stato e il comando per
-  rinnovarla) a **Video** (canali seguiti: attiva/spegni, aggiungi, rimuovi; video del
-  catalogo con «trascritto» sì/no). I riassunti lunghi sono artefatti: si leggono nella
-  superficie **Artefatti** come gli altri.
-- **Installazione sulla macchina del server** (stesso host del processo FuegoLAB, non nel
-  sandbox): `python` ≥ 3.11 e `uv` per il CLI `ytm` vendorizzato (`uv run` con le dipendenze
-  PEP 723: `ytmusicapi`, `websocket-client`) e `yt-dlp` per il lato video — sezioni
-  [YouTube Music (`ytm`) e sessione](#youtube-music-ytm-e-sessione-plugin-media) e
-  [yt-dlp](#yt-dlp-plugin-media) qui sopra. Se `uv`/`yt-dlp` non sono nel `PATH`:
-  `YTM_UV_BIN`, `YT_DLP_BIN`.
-- **La sessione è dell'istanza** (`SECRETS_KEY` obbligatoria): il **titolare** la carica dal
-  proprio PC con `bun run ytm-login -- --instance "I miei media"` (login Google in un browser
-  vero, oppure `--manual --file headers.txt`); il segreto `session` non torna mai al client.
-  In un'istanza condivisa i membri usano la stessa sessione (le scritture vanno sull'account
-  del titolare) e solo il titolare vede lo stato. Sessione morta → il tool risponde
-  «sessione morta» e si ferma (nessun retry), il pannello lo mostra in avviso e rimanda a
-  `ytm-login`. Le chiamate a `ytm` sono **serializzate** (coda unica, nessun processo
-  parallelo) e i codici `0/1/2/3` diventano errori tipizzati; il comando `auth` non è
-  esposto ai tool.
-- **E2E offline** (nessuna rete, nessuna chiave LLM, i CLI finti `ytm` e `yt-dlp`, gli
-  agenti finti coi **tool veri** e le rotte vere del Core):
+  `media_get_collection`) and proposes (`media_propose_collection`: create / update / add /
+  remove / delete a collection, including linking an existing playlist;
+  `media_propose_like`: like / unlike). The HITL card shows the **titles**; on confirm the
+  handler calls `ytm` and updates collection and catalogue; on cancel it touches nothing. It
+  has no files and no commands: everything it can do goes through its tools.
+- **`video`** (all public, **without** a session) — followed channels (`media_list_channels`,
+  `media_add_channel` from URL or `@handle`, `media_remove_channel`), `media_channel_videos`
+  (id + title, they enter the catalogue as `kind: video`), `media_transcribe` (subtitles
+  `it`/`en` only with `yt-dlp`, never audio/video; the clean markdown lands in
+  `out/transcripts/<videoId>.md`, the summary is done in chat by reading the file) and
+  `media_propose_music` (when the transcript names an artist, a proposal with `origin: video`
+  that `musica` picks up). It has the workspace (reads the transcript, saves summaries as
+  **artifacts** with `write` + `save_artifact`), not the shell.
+- **The panel follows the active agent** — the rail switches from **Musica** (collections with
+  tracks, queue of pending proposals, **Session** tab with status and the command to renew it)
+  to **Video** (followed channels: enable/disable, add, remove; catalogue videos with
+  "transcribed" yes/no). Long summaries are artifacts: they are read in the **Artifacts**
+  surface like the others.
+- **Installation on the server machine** (same host as the FuegoLAB process, not in the
+  sandbox): `python` ≥ 3.11 and `uv` for the vendored `ytm` CLI (`uv run` with PEP 723
+  dependencies: `ytmusicapi`, `websocket-client`) and `yt-dlp` for the video side — sections
+  [YouTube Music (`ytm`) and session](#youtube-music-ytm-and-session-media-plugin) and
+  [yt-dlp](#yt-dlp-media-plugin) above. If `uv`/`yt-dlp` are not in `PATH`: `YTM_UV_BIN`,
+  `YT_DLP_BIN`.
+- **The session belongs to the instance** (`SECRETS_KEY` required): the **owner** loads it from
+  their own PC with `bun run ytm-login -- --instance "I miei media"` (Google login in a real
+  browser, or `--manual --file headers.txt`); the `session` secret never goes back to the
+  client. In a shared instance the members use the same session (writes go to the owner's
+  account) and only the owner sees the status. Dead session → the tool answers "dead session"
+  and stops (no retry), the panel shows a warning and points to `ytm-login`. Calls to `ytm`
+  are **serialised** (single queue, no parallel process) and codes `0/1/2/3` become typed
+  errors; the `auth` command is not exposed to tools.
+- **Offline E2E** (no network, no LLM keys, the fake CLIs `ytm` and `yt-dlp`, the fake agents
+  with the **real tools** and the real Core routes):
 
   ```bash
-  bun test plugins/media/server/__tests__/mediaE2E.test.ts      # scenario 1–5, 7 e 8
-  bun test plugins/media/web/__tests__/mediaRailPanels.test.tsx # scenario 6: il rail cambia agente → cambia pannello
+  bun test plugins/media/server/__tests__/mediaE2E.test.ts      # scenarios 1–5, 7 and 8
+  bun test plugins/media/web/__tests__/mediaRailPanels.test.tsx # scenario 6: the rail changes agent → the panel changes
   ```
 
-Dettagli e contratto (pannello per agente, il plugin Media, il wrapper del CLI):
-[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §«Il pannello per agente» e §«Caso di
-studio: il plugin Media».
+Details and contract (panel per agent, the Media plugin, the CLI wrapper):
+[docs/spec/08-plugins.md](docs/spec/08-plugins.md) §"The panel per agent" and §"Case study:
+the Media plugin".
 
 ---
 
-## Contratti (versione minima)
+## Contracts (minimal version)
 
-I client sono due e mezzo (la PWA installata, la CLI `fuego`, il web) e non si aggiornano insieme:
-per questo il vocabolario condiviso ha un numero di versione, `PROTOCOL_VERSION` in
-`shared/src/version.ts`, che ogni richiesta dichiara in `X-Client-Version`.
+There are two and a half clients (the installed PWA, the `fuego` CLI, the web) and they do not
+update together: that is why the shared vocabulary has a version number, `PROTOCOL_VERSION` in
+`shared/src/version.ts`, which every request declares in `X-Client-Version`.
 
-> **Una feature che cambia il protocollo aggiorna `PROTOCOL_VERSION` e la tabella; una che non lo
-> cambia non tocca niente.**
+> **A feature that changes the protocol bumps `PROTOCOL_VERSION` and the table; one that does
+> not change it touches nothing.**
 
-In pratica: un evento SSE nuovo o un campo **opzionale** nuovo sono additivi (un client vecchio li
-ignora, e il test lo dimostra); togliere o rinominare un campo richiede una rotta nuova o una
-`-v(N+1)`. Il server **conta e logga** i client sotto `MIN_SUPPORTED_CLIENT` — `GET /api/metrics` →
-`clients.byVersion` — e non li rifiuta: la soglia si alza guardando quel numero.
+In practice: a new SSE event or a new **optional** field are additive (an old client ignores
+them, and the test proves it); removing or renaming a field requires a new route or a
+`-v(N+1)`. The server **counts and logs** clients below `MIN_SUPPORTED_CLIENT` —
+`GET /api/metrics` → `clients.byVersion` — and does not refuse them: the threshold is raised by
+looking at that number.
 
-La regola intera, i tre test che la rendono eseguibile e il comportamento della PWA (avviso «nuova
-versione disponibile», che **aspetta** un turno in corso) stanno in `docs/spec/10-contratti.md`.
+The whole rule, the three tests that make it executable and the PWA behaviour ("new version
+available" notice, which **waits** for an in-progress turn) are in
+`docs/spec/10-contratti.md`.
 
 ---
 
-## Aggiungere un agente (il meccanismo dei plugin)
+## Adding an agent (the plugin mechanism)
 
-### L'idea in cinque righe
+### The idea in five lines
 
-Un'app è un **pacchetto npm** dentro `plugins/<id>/` con due entrypoint, `./server` e
-`./web`. Il plugin dichiara agenti, tabelle, rotte e (se vuole) il contenuto del pannello
-laterale; il Core rende la cornice — barra unica, chat, pannello trascinabile, tutto
-schermo, barra mobile, tablet, telefono, tema — **una volta sola, per tutte le app**.
+An app is an **npm package** inside `plugins/<id>/` with two entrypoints, `./server` and
+`./web`. The plugin declares agents, tables, routes and (if it wants) the content of the side
+panel; the Core renders the frame — single bar, chat, draggable panel, full screen, mobile bar,
+tablet, phone, theme — **once, for all apps**.
 
-Aggiungere un agente quindi non è "riscrivere una UI": è dichiarare un `BackendAgentDefinition`
-e una voce nel manifest web. Aggiungere un'**app** è dichiarare un plugin intero.
+Adding an agent is therefore not "rewriting a UI": it is declaring a
+`BackendAgentDefinition` and an entry in the web manifest. Adding an **app** is declaring a
+whole plugin.
 
-### Come il Core scopre i plugin (scoperta statica)
+### How the Core discovers plugins (static discovery)
 
-Non c'è discovery a runtime. `scripts/gen-plugin-registry.ts` legge `plugins/*/package.json`
-e scrive **due file committati**:
+There is no runtime discovery. `scripts/gen-plugin-registry.ts` reads `plugins/*/package.json`
+and writes **two committed files**:
 
-| File generato | Export | Usato da |
+| Generated file | Export | Used by |
 | --- | --- | --- |
-| `server/src/core/registry/generated.ts` | `backendPluginSources` | `createCore` (mount rotte, agenti, migration) |
-| `web/src/apps/generated.ts` | `discoveredFrontendApps` | launcher, route, tema, header |
+| `server/src/core/registry/generated.ts` | `backendPluginSources` | `createCore` (mounts routes, agents, migrations) |
+| `web/src/apps/generated.ts` | `discoveredFrontendApps` | launcher, routes, theme, header |
 
-Da quegli elenchi si costruiscono launcher, navigazione, temi e chat. Il Core **non contiene
-un elenco di app**: `backendApps`, `frontendApps`, le route e i temi si derivano dai registry.
-I file sono deterministici (ordinati per cartella) e un test fallisce se qualcuno li modifica a
-mano o dimentica `bun run plugins:gen`.
+Launchers, navigation, themes and chat are built from those lists. The Core **does not contain
+a list of apps**: `backendApps`, `frontendApps`, routes and themes are derived from the
+registries. The files are deterministic (sorted by folder) and a test fails if someone edits
+them by hand or forgets `bun run plugins:gen`.
 
-La scoperta è statica di proposito: niente `import()` a runtime, tree-shaking di Vite intatto,
-`bun --watch` che continua a funzionare, errori di configurazione **all'avvio** invece che alla
-prima richiesta.
+Discovery is static on purpose: no runtime `import()`, Vite tree-shaking intact, `bun --watch`
+keeps working, configuration errors **at startup** instead of on the first request.
 
-### Convenzione dei nomi (la trappola numero uno)
+### Naming convention (trap number one)
 
-Il generatore ricava i nomi degli export dal **nome della cartella**:
+The generator derives export names from the **folder name**:
 
-| Cartella | Dichiarazione (server) | Factory (server) | Manifest (web) |
+| Folder | Declaration (server) | Factory (server) | Manifest (web) |
 | --- | --- | --- | --- |
-| `plugins/notes` | `notesBackendApp` | `createNotesBackendApp` | `default` da `<pkg>/web` |
+| `plugins/notes` | `notesBackendApp` | `createNotesBackendApp` | `default` from `<pkg>/web` |
 | `plugins/fitness-tools` | `fitnessToolsBackendApp` | `createFitnessToolsBackendApp` | `default` |
 
-Regola: `camelCase` della cartella + suffisso `BackendApp`; la factory è
-`create` + `PascalCase` della cartella + `BackendApp`. Se il nome non torna, il file generato
-non compila — ed è il modo più rapido per accorgersene.
+Rule: camelCase of the folder + `BackendApp` suffix; the factory is `create` + PascalCase of
+the folder + `BackendApp`. If the name does not match, the generated file does not compile —
+and that is the fastest way to notice.
 
-### Checklist dei file
+### File checklist
 
 ```
 plugins/<id>/
-├── package.json          # exports "./server" e "./web"  (obbligatorio)
-├── capabilities.ts        # il confine: prefissi di tabelle e rotte  (obbligatorio)
+├── package.json          # exports "./server" and "./web"  (required)
+├── capabilities.ts        # the boundary: table and route prefixes  (required)
 ├── server/
-│   ├── index.ts           # dichiarazione + factory  (obbligatorio)
-│   ├── schema.ts          # tabelle Drizzle (se servono)
-│   ├── drizzle/0000_*.sql # migration del solo plugin (se ha tabelle)
+│   ├── index.ts           # declaration + factory  (required)
+│   ├── schema.ts          # Drizzle tables (if needed)
+│   ├── drizzle/0000_*.sql # migration of the plugin only (if it has tables)
 │   ├── prompt.ts          # system prompt
-│   ├── tools.ts           # custom tool dell'agente
-│   ├── <dominio>Service.ts# logica pura, riusata da tool + rotte + CLI
-│   ├── hitlHandlers.ts    # Propose & Commit (se l'agente scrive)
-│   └── routes/            # rotte REST del dominio
+│   ├── tools.ts           # agent's custom tools
+│   ├── <domain>Service.ts # pure logic, reused by tools + routes + CLI
+│   ├── hitlHandlers.ts    # Propose & Commit (if the agent writes)
+│   └── routes/            # domain REST routes
 └── web/
     ├── index.ts           # `export { <id>Manifest as default } from "./manifest"`
-    ├── manifest.ts        # definePlugin({...}) + icona + RootComponent lazy
-    ├── <Id>App.tsx        # RootComponent (di solito ~50 righe con AppWorkspace)
-    ├── components/        # viste del pannello
-    └── hitl/              # renderer delle card HITL
+    ├── manifest.ts        # definePlugin({...}) + icon + lazy RootComponent
+    ├── <Id>App.tsx        # RootComponent (usually ~50 lines with AppWorkspace)
+    ├── components/        # panel views
+    └── hitl/              # renderers for the HITL cards
 ```
 
-Prendi `scripts/fixtures/fourth-app/plugins/notes/` come modello minimo completo (lo stesso
-che usa il gate) e `plugins/books/` come modello "fatto bene".
+Take `scripts/fixtures/fourth-app/plugins/notes/` as the complete minimal model (the same one
+the gate uses) and `plugins/books/` as the "done well" model.
 
 ---
 
-### Passo 1 — il confine: `capabilities.ts`
+### Step 1 — the boundary: `capabilities.ts`
 
 ```ts
 import type { PluginCapabilities } from "@fuegolab/shared/plugin";
 
 export const notesCapabilities: PluginCapabilities = {
-  tablePrefix: "notes_",        // tutte le tabelle del plugin iniziano così
-  routePrefix: "/notes",        // tutte le rotte vivono sotto /api/notes
-  // crossReadDeps: ["fitness"], // facoltativo: bridge di sola lettura, dichiarati
+  tablePrefix: "notes_",        // all plugin tables start with this
+  routePrefix: "/notes",        // all routes live under /api/notes
+  // crossReadDeps: ["fitness"], // optional: declared read-only bridge
 };
 ```
 
-Questo file non importa React né DB ed è **importato da entrambi i lati**: è l'unica cosa che
-server e web devono condividere per essere d'accordo.
+This file imports neither React nor DB and is **imported by both sides**: it is the one thing
+server and web must share to agree.
 
-I prefissi sono `startsWith` e ammettono una lista, perché i plugin storici non si rinominano
-(`fitness` dichiara `["fitness_", "body_", "exercise", "workout", "food", …]` e
-`["/fitness", "/gym", "/diet"]`). Il **primo** `routePrefix` deve valere `/<id>`.
+Prefixes are `startsWith` and accept a list, because legacy plugins are not renamed (`fitness`
+declares `["fitness_", "body_", "exercise", "workout", "food", …]` and `["/fitness", "/gym",
+"/diet"]`). The **first** `routePrefix` must equal `/<id>`.
 
-### Passo 2 — `package.json`
+### Step 2 — `package.json`
 
 ```json
 {
@@ -609,19 +607,18 @@ I prefissi sono `startsWith` e ammettono una lista, perché i plugin storici non
 }
 ```
 
-Senza `exports["./server"]` o `exports["./web"]` il generatore si ferma con un errore
-esplicito. Le dipendenze che il plugin usa davvero vanno dichiarate qui (non "prestate" dal
-Core): è ciò che rende il pacchetto autonomo.
+Without `exports["./server"]` or `exports["./web"]` the generator stops with an explicit error.
+The dependencies the plugin really uses must be declared here (not "borrowed" from the Core):
+that is what makes the package self-contained.
 
-### Passo 3 — il server: dichiarazione + factory
+### Step 3 — the server: declaration + factory
 
-Un plugin server esporta **due cose**:
+A server plugin exports **two things**:
 
-1. la **dichiarazione** (`notesBackendApp`): `defineBackendApp({...})` costruito **senza**
-   database. Serve a validare il confine e a pianificare le migration prima che una richiesta
-   possa arrivare.
-2. la **factory** (`createNotesBackendApp({ db })`): costruisce l'istanza viva con lo
-   **scoped db** del plugin, che il Core passa dopo aver aperto la connessione.
+1. the **declaration** (`notesBackendApp`): `defineBackendApp({...})` built **without** a
+   database. It validates the boundary and plans migrations before any request can arrive.
+2. the **factory** (`createNotesBackendApp({ db })`): builds the live instance with the
+   plugin's **scoped db**, which the Core passes after opening the connection.
 
 ```ts
 // plugins/notes/server/index.ts
@@ -645,8 +642,8 @@ Rispondi in italiano, conciso.`;
 export function createNotesBackendApp(
   options: { db?: CoreDb } = {},
 ): RegisteredBackendApp {
-  // `options.db` è lo scoped db: fuori dalle tabelle dichiarate è un errore.
-  // Il fallback sul db globale serve solo a test e CLI, dove il Core non c'è.
+  // `options.db` is the scoped db: outside the declared tables it is an error.
+  // The fallback to the global db is only for tests and the CLI, where there is no Core.
   const database = options.db ?? defaultDb;
 
   return defineBackendApp({
@@ -656,8 +653,8 @@ export function createNotesBackendApp(
     migrationsDir: path.resolve(import.meta.dir, "drizzle"),
     agents: {
       scribe: {
-        id: "scribe",                     // deve coincidere con la chiave
-        name: "Scriba",                   // mostrato nel selettore agenti
+        id: "scribe",                     // must match the key
+        name: "Scriba",                   // shown in the agent selector
         systemPrompt: SCRIBE_PROMPT,
         thinkingLevel: "low",
         toolLabels: { list_notes: "Leggo le tue note..." },
@@ -671,7 +668,7 @@ export function createNotesBackendApp(
               const rows = database
                 .select()
                 .from(notesEntries)
-                .where(eq(notesEntries.userId, ctx.userId)) // userId arriva dal Core
+                .where(eq(notesEntries.userId, ctx.userId)) // userId comes from the Core
                 .all();
               return {
                 content: [{ type: "text" as const, text: JSON.stringify(rows) }],
@@ -684,7 +681,7 @@ export function createNotesBackendApp(
     },
     hitlHandlers: {},
     mountRoutes(router: Hono<AppEnv>) {
-      // Il Core monta questo sub-router sotto /api: la rotta finale è GET /api/notes.
+      // The Core mounts this sub-router under /api: the final route is GET /api/notes.
       router.get("/notes", (c) => {
         const user = c.get("user");
         return c.json(
@@ -703,54 +700,55 @@ export const notesBackendApp: RegisteredBackendApp = createNotesBackendApp();
 export default notesBackendApp;
 ```
 
-Cosa valida `defineBackendApp` **subito** (errore all'avvio, non alla prima richiesta):
+What `defineBackendApp` validates **immediately** (error at startup, not on the first request):
 
-- `id` a slug (2–24 caratteri) e prefissi di `capabilities` ben formati;
-- almeno un agente, con chiave = `agent.id`, `name`, `systemPrompt` e `createTools`;
-- ogni tabella di `schema` dentro i `tablePrefix` dichiarati;
-- chiavi HITL nella forma `<dominio>.<azione>` (`book.upsert`, `diet.daily_log`);
-- al momento del mount, **ogni rotta** dentro i `routePrefix` (il plugin monta su un router
-  cieco: se una rotta esce dal confine, il plugin non si aggancia).
+- `id` as a slug (2–24 characters) and well-formed `capabilities` prefixes;
+- at least one agent, with key = `agent.id`, `name`, `systemPrompt` and `createTools`;
+- every table of `schema` inside the declared `tablePrefix`es;
+- HITL keys in the form `<domain>.<action>` (`book.upsert`, `diet.daily_log`);
+- at mount time, **every route** inside the `routePrefix`es (the plugin mounts on a blind
+  router: if a route leaves the boundary, the plugin does not attach).
 
-Cosa valida `createBackendRegistry` (chiamato da `createCore`): id unici, tabelle e
-`routePrefix` non sovrapposti fra plugin, `crossReadDeps` che citano plugin esistenti.
+What `createBackendRegistry` validates (called by `createCore`): unique ids, tables and
+`routePrefix`es that do not overlap between plugins, `crossReadDeps` citing existing plugins.
 
-#### Cosa può dichiarare un agente
+#### What an agent can declare
 
-| Campo | Effetto |
+| Field | Effect |
 | --- | --- |
-| `systemPrompt` | Le istruzioni dell'agente. Tienile in `prompt.ts`, non inline. |
-| `modelOverride`, `thinkingLevel` | Modello/ragionamento dedicati (`off`/`low`/`medium`/`high`). |
-| `createTools(ctx)` | I custom tool. `ctx` = `{ userId, appId, agentId, chatId, turnId, assistantMessageId?, emitHitlProposed, emitDelivered? }`. |
-| `toolLabels` | Etichette umane dei tool ("Cerco nel catalogo..."): finiscono nei passi dello stream. |
-| `toolNames` (opzionale) | Allowlist esplicita: se la dichiari valgono **solo** quei nomi (quindi elenca anche i tuoi) più i tool del Core previsti dal toolbox; se non la dichiari valgono tutti quelli di `createTools` più i tool del Core. |
-| `toolbox` | I tre interruttori indipendenti qui sotto. |
-| `policy` | Confini di scrittura: `writableDirs`, `deniedWriteDirs`, `maxWriteBytes`, `hitlToolNames`; più `slaveTools: true` per montare i tool master degli slave in background (vedi [docs/spec/11-slaves.md](docs/spec/11-slaves.md)). |
+| `systemPrompt` | The agent's instructions. Keep them in `prompt.ts`, not inline. |
+| `modelOverride`, `thinkingLevel` | Dedicated model/reasoning (`off`/`low`/`medium`/`high`). |
+| `createTools(ctx)` | Custom tools. `ctx` = `{ userId, appId, agentId, chatId, turnId, assistantMessageId?, emitHitlProposed, emitDelivered? }`. |
+| `toolLabels` | Human labels for tools ("Cerco nel catalogo..."): they end up in the stream steps. |
+| `toolNames` (optional) | Explicit allowlist: if declared, **only** those names count (so list yours too) plus the Core tools provided by the toolbox; if not declared, all of `createTools` plus the Core tools count. |
+| `toolbox` | The three independent switches below. |
+| `policy` | Write boundaries: `writableDirs`, `deniedWriteDirs`, `maxWriteBytes`, `hitlToolNames`; plus `slaveTools: true` to mount the master tools of background slaves (see [docs/spec/11-slaves.md](docs/spec/11-slaves.md)). |
 
 ```ts
 toolbox: {
-  workspace: true,        // read/write nel suo workspace (note/, scripts/, out/)
-  sandbox: false,         // bash nel container officina
+  workspace: true,        // read/write in its workspace (note/, scripts/, out/)
+  sandbox: false,         // bash in the workshop container
   skills: "readonly",     // "readwrite" | "readonly" | "off"
 }
 ```
 
-Tutto spento (default) = l'agente ha **solo** i tool del plugin. `workspace: true` fa comparire
-da solo il pannello File del Core. `sandbox: true` allarga anche i formati allegabili (chi ha
-la shell può trattare qualsiasi file; gli altri hanno la lista di `shared/src/attachments.ts`).
+Everything off (default) = the agent has **only** the plugin's tools. `workspace: true` makes
+the Core's Files panel appear on its own. `sandbox: true` also widens the attachable formats
+(whoever has the shell can handle any file; the others have the list in
+`shared/src/attachments.ts`).
 
-La policy di scrittura è **fail-closed**: chi non è dichiarato scrivibile non lo è, i path sono
-confrontati dopo `realpath` (i symlink non ingannano il prefisso), `write` ha un tetto per
-chiamata (5 MB di default) e un rifiuto è un `ToolPolicyViolationError` esplicito, mai un file
-troncato in silenzio. La diagnostica effettiva si legge da
+The write policy is **fail-closed**: whoever is not declared writable is not, paths are
+compared after `realpath` (symlinks do not fool the prefix), `write` has a per-call cap (5 MB
+by default) and a refusal is an explicit `ToolPolicyViolationError`, never a silently
+truncated file. The effective diagnostics are read from
 `GET /api/apps/:appId/agents/:agentId/capabilities`.
 
-### Passo 4 — tabelle e migration (solo se servono)
+### Step 4 — tables and migrations (only if needed)
 
 ```ts
 // plugins/notes/server/schema.ts
 import { integer, sqliteTable, text, index } from "drizzle-orm/sqlite-core";
-import { user } from "@core/db/schema"; // unico import ammesso dal Core dello schema
+import { user } from "@core/db/schema"; // the only import allowed from the Core schema
 
 export const notesEntries = sqliteTable("notes_entries", {
   id: text("id").primaryKey(),
@@ -761,11 +759,11 @@ export const notesEntries = sqliteTable("notes_entries", {
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 }, (t) => [index("idx_notes_entries_user").on(t.userId, t.updatedAt)]);
 
-// La mappa è obbligatoria: `defineBackendApp` la usa per verificare i prefissi.
+// The map is mandatory: `defineBackendApp` uses it to check the prefixes.
 export const notesSchema = { notesEntries };
 ```
 
-La migration vive **nel plugin**, non nella catena del Core:
+The migration lives **in the plugin**, not in the Core chain:
 
 ```sql
 -- plugins/notes/server/drizzle/0000_init_notes.sql
@@ -774,65 +772,65 @@ CREATE TABLE IF NOT EXISTS `notes_entries` ( ... );
 CREATE INDEX IF NOT EXISTS `idx_notes_entries_user` ON `notes_entries` (`user_id`, `updated_at`);
 ```
 
-e si aggancia con `migrationsDir: path.resolve(import.meta.dir, "drizzle")`.
+and is attached with `migrationsDir: path.resolve(import.meta.dir, "drizzle")`.
 
-Come girano (sia all'avvio del server sia in `bun run db:migrate`):
+How they run (both at server startup and in `bun run db:migrate`):
 
-1. si calcolano le migration pendenti del Core **e** dei plugin;
-2. se c'è lavoro e il DB non è vuoto si fa **un solo** backup pre-migration (`VACUUM INTO`); se
-   il backup fallisce non si applica niente;
-3. prima il Core (migrator Drizzle su `__drizzle_migrations`), poi i plugin in ordine di
-   registry e di file, ognuno nella propria transazione, tracciati in
+1. pending migrations are computed for the Core **and** the plugins;
+2. if there is work and the DB is not empty, a **single** pre-migration backup is taken
+   (`VACUUM INTO`); if the backup fails, nothing is applied;
+3. the Core first (Drizzle migrator on `__drizzle_migrations`), then the plugins in registry
+   order and file order, each in its own transaction, tracked in
    `__pos_plugin_migrations(plugin_id, filename, applied_at, baseline)`.
 
-La regola di **baseline** è calcolata guardando `sqlite_master`, non un flag scritto a mano:
-nessuna riga per il plugin e tutte le sue tabelle già esistenti → i file si registrano senza
-eseguirli (è il caso dei plugin storici, le cui tabelle sono nate dentro il Core); nessuna
-tabella esistente → si applicano da zero; alcune sì e alcune no → errore esplicito, nessun SQL.
+The **baseline** rule is computed by looking at `sqlite_master`, not at a hand-written flag: no
+row for the plugin and all its tables already existing → the files are recorded without being
+run (the case of legacy plugins, whose tables were born inside the Core); no existing table →
+they are applied from scratch; some yes and some no → explicit error, no SQL.
 
-⚠️ Non far finire le tabelle di un plugin nuovo nella catena del Core: `server/drizzle.config.ts`
-elenca anche `../plugins/*/server/schema.ts`, quindi un `bun run db:generate` può emettere SQL
-per loro in `server/drizzle/`. Per un plugin nuovo scrivi lo `.sql` in
-`plugins/<id>/server/drizzle/` (come fa la fixture), oppure aggiungi al plugin un suo
-`drizzle.config.ts` con `out: ./server/drizzle`.
+⚠️ Do not let a new plugin's tables end up in the Core chain: `server/drizzle.config.ts` also
+lists `../plugins/*/server/schema.ts`, so a `bun run db:generate` can emit SQL for them into
+`server/drizzle/`. For a new plugin write the `.sql` in `plugins/<id>/server/drizzle/` (as the
+fixture does), or add to the plugin its own `drizzle.config.ts` with `out: ./server/drizzle`.
 
-### Passo 5 — scritture: HITL Propose & Commit
+### Step 5 — writes: HITL Propose & Commit
 
-Un tool **non scrive mai il DB** aspettando il tap dell'utente: la sessione Pi è occupata e un
-reload della PWA perderebbe tutto. Il ciclo è:
+A tool **never writes the DB** waiting for the user's tap: the Pi session is busy and a PWA
+reload would lose everything. The cycle is:
 
-1. il tool valida e inserisce una riga in `pending_actions` (`status: "pending"`) con
-   `proposePendingAction(...)` di `@core/hitl/propose`, poi chiama `ctx.emitHitlProposed(action)`
-   e risponde all'LLM «proposta creata, in attesa di conferma»;
-2. il turno si chiude pulito, la card arriva via SSE;
-3. l'utente conferma/scarta via REST (`POST /api/actions/:id/confirm`): su SQLite, quindi niente
-   si perde;
-4. il commit esegue l'handler del plugin e salva `result_json`.
+1. the tool validates and inserts a row in `pending_actions` (`status: "pending"`) with
+   `proposePendingAction(...)` from `@core/hitl/propose`, then calls
+   `ctx.emitHitlProposed(action)` and answers the LLM "proposal created, awaiting confirmation";
+2. the turn closes cleanly, the card arrives over SSE;
+3. the user confirms/dismisses via REST (`POST /api/actions/:id/confirm`): on SQLite, so nothing
+   is lost;
+4. the commit runs the plugin handler and saves `result_json`.
 
-Il collegamento fra tool e handler è la **chiave** `<dominio>.<azione>`, identica nei tre punti:
+The link between tool and handler is the **key** `<domain>.<action>`, identical in all three
+places:
 
 ```ts
 // plugins/notes/server/hitlHandlers.ts
 export function createNotesHitlHandlers(...): Record<string, HitlHandler> {
   return {
     "note.create": defineHitlHandler({
-      payloadSchema: NoteCreatePayloadSchema,     // typebox: validato prima del commit
-      computeDedupeKey: (p) => p.title.toLowerCase(), // opzionale, solo dal payload
-      async plan(payload, ctx) { /* I/O: rete, file temporanei — fuori transazione */ },
-      commit(tx, plan, ctx) { /* SOLO query sincrone su tx. Mai `async`. */ },
+      payloadSchema: NoteCreatePayloadSchema,     // typebox: validated before commit
+      computeDedupeKey: (p) => p.title.toLowerCase(), // optional, from the payload only
+      async plan(payload, ctx) { /* I/O: network, temp files — outside the transaction */ },
+      commit(tx, plan, ctx) { /* ONLY synchronous queries on tx. Never `async`. */ },
       afterCommit(result, plan, ctx) { /* rename, cleanup — best effort */ },
-      abortPlan(plan) { /* cancella i file temporanei */ },
+      abortPlan(plan) { /* delete the temp files */ },
     }),
   };
 }
 ```
 
-Tre fasi con contratti di tipo: `plan` è async e fuori transazione, `commit` è **sincrono**
-dentro `db.transaction` (una `async function` non compila), `afterCommit`/`abortPlan` fanno
-pulizia. `ctx.emitHitlProposed` deve ricevere l'azione **solo** se `proposePendingAction` non
-l'ha deduplicata.
+Three phases with typed contracts: `plan` is async and outside the transaction, `commit` is
+**synchronous** inside `db.transaction` (an `async function` does not compile),
+`afterCommit`/`abortPlan` do the cleanup. `ctx.emitHitlProposed` must receive the action
+**only** if `proposePendingAction` did not deduplicate it.
 
-Lato web il plugin passa i suoi renderer alla cornice:
+On the web side the plugin passes its renderers to the frame:
 
 ```ts
 export const noteHitlRenderers = {
@@ -840,10 +838,10 @@ export const noteHitlRenderers = {
 };
 ```
 
-`getHeader` decide etichetta e tono, `CardBody` è il form della card (`draft`, `onDraftChange`,
-`disabled`), `ReceiptRow` è la riga ricevuta in chat dopo il commit.
+`getHeader` decides label and tone, `CardBody` is the card's form (`draft`, `onDraftChange`,
+`disabled`), `ReceiptRow` is the receipt row in chat after the commit.
 
-### Passo 6 — il web: manifest + RootComponent
+### Step 6 — the web: manifest + RootComponent
 
 ```ts
 // plugins/notes/web/manifest.ts
@@ -857,21 +855,21 @@ export const notesManifest: FrontendAppManifest = definePlugin({
   id: "notes",
   name: "Note",
   tagline: "Appunti rapidi e bozze",
-  basePath: "/notes",          // deve essere "/" + id
-  icon: StickyNote,            // componente lucide
+  basePath: "/notes",          // must be "/" + id
+  icon: StickyNote,            // lucide component
   accent: "blue",              // fuego | green | purple | red | yellow | blue
   layout: "focus",             // focus | split | tabs
-  hasPanel: true,              // false => niente segmented Chat | <pannello>
-  frame: "core",               // "core" = cornice del Core, "custom" = te la disegni tu
+  hasPanel: true,              // false => no segmented Chat | <panel>
+  frame: "core",               // "core" = the Core frame, "custom" = you draw it yourself
   capabilities: notesCapabilities,
   agents: [
     {
-      id: "scribe",            // deve esistere anche nel server
+      id: "scribe",            // must also exist in the server
       name: "Scriba",
       badgeLabel: "Note",
       description: "Tiene in ordine le note dell'utente",
-      workspace: true,         // fa comparire il pannello File del Core
-      attachments: "list",     // "any" solo se l'agente ha la shell
+      workspace: true,         // shows the Core Files panel
+      attachments: "list",     // "any" only if the agent has the shell
     },
   ],
   RootComponent: lazy(() => import("./NotesApp")),
@@ -879,17 +877,17 @@ export const notesManifest: FrontendAppManifest = definePlugin({
 ```
 
 ```ts
-// plugins/notes/web/index.ts — entrypoint del pacchetto: il Core importa solo il default
+// plugins/notes/web/index.ts — the package entrypoint: the Core imports only the default
 export { notesManifest as default } from "./manifest";
 ```
 
-`definePlugin()` valida id/basePath/accent/layout/frame/agenti e lancia un errore che elenca
-**tutti** i problemi insieme. `validatePluginSet` (chiamato da `web/src/apps/registry.ts`)
-rifiuta id, percorsi, tabelle e rotte condivisi fra plugin, e `crossReadDeps` che citano plugin
-inesistenti: in sviluppo è un errore, in produzione un `console.error` e si prosegue con i
-plugin validi.
+`definePlugin()` validates id/basePath/accent/layout/frame/agents and throws an error listing
+**all** the problems together. `validatePluginSet` (called by `web/src/apps/registry.ts`)
+rejects ids, paths, tables and routes shared between plugins, and `crossReadDeps` citing
+non-existent plugins: in development it is an error, in production a `console.error` and it
+continues with the valid plugins.
 
-Il `RootComponent` di solito è quasi tutto cornice:
+The `RootComponent` is usually almost all frame:
 
 ```tsx
 // plugins/notes/web/NotesApp.tsx
@@ -898,8 +896,8 @@ export default function NotesApp() {
     <AppWorkspace
       manifest={notesManifest}
       hitlRenderers={noteHitlRenderers}
-      onActionsCommitted={reload}                 // invalida le query dopo un commit
-      panel={{                                    // solo se hasPanel: true
+      onActionsCommitted={reload}                 // invalidates queries after a commit
+      panel={{                                    // only if hasPanel: true
         label: "Note",
         count: notes.length,
         tabs: [{ id: "all", label: "Tutte" }, { id: "recent", label: "Recenti" }],
@@ -907,143 +905,144 @@ export default function NotesApp() {
         onSelectTab: setActiveTab,
         content: <NotesList ... />,
       }}
-      overlay={<NoteDetailSheet ... />}            // fogli/dialoghi sopra la cornice
+      overlay={<NoteDetailSheet ... />}            // sheets/dialogs above the frame
     />
   );
 }
 ```
 
-| Pezzo | Chi lo decide |
+| Piece | Who decides |
 | --- | --- |
-| Barra unica (titolo, badge agente, segmented `Chat \| <pannello>`, storico, tema, nuovo) | Core |
-| Chat (streaming, HITL, cronologia) | Core, alimentata dagli `agents` del manifest |
-| Pannello: trascinamento, 80%, soglia, `Espandi`/`F`, `Esc`, linguette, chiudi | Core |
-| Barra mobile a due voci, pagine esclusive < 768 px, due colonne 768–1199 px | Core |
-| Pannello File e Skill dell'agente (se `workspace`/`skills`) | Core |
-| Contenuto del pannello, prompt, tool, schema, handler HITL, card | **Plugin** |
+| Single bar (title, agent badge, segmented `Chat \| <panel>`, history, theme, new) | Core |
+| Chat (streaming, HITL, history) | Core, fed by the manifest's `agents` |
+| Panel: dragging, 80%, threshold, `Expand`/`F`, `Esc`, tabs, close | Core |
+| Two-entry mobile bar, exclusive pages < 768 px, two columns 768–1199 px | Core |
+| Agent's Files and Skills panels (if `workspace`/`skills`) | Core |
+| Panel content, prompt, tools, schema, HITL handlers, cards | **Plugin** |
 
-Con `frame: "custom"` il `RootComponent` ignora `AppWorkspace` e si disegna tutto (per esempio
-una dashboard senza chat). Resta responsabile di responsive, temi e accessibilità, e perde le
-migliorie future del Core: è l'eccezione, non la strada normale.
+With `frame: "custom"` the `RootComponent` ignores `AppWorkspace` and draws everything itself
+(for example a dashboard with no chat). It stays responsible for responsiveness, themes and
+accessibility, and loses future Core improvements: it is the exception, not the normal path.
 
-#### Dettagli web che si dimenticano
+#### Web details that get forgotten
 
-- **Stringhe**: il catalogo è `web/src/core/i18n/strings.it.ts` e `t()` è tipato sulle sue
-  chiavi. Se vuoi usare `t("notes.appName")`, aggiungi il namespace `notes` al catalogo
-  (`shared`-style: un file dati, al massimo due livelli). Se preferisci non toccare il Core,
-  tieni le stringhe in un modulo del plugin — ma niente stringhe sparse nel JSX.
-- **Tailwind**: il `@source "../../../../plugins"` in `web/src/core/theme/tokens.css` fa
-  scansionare anche i plugin. Le classi devono essere stringhe letterali (niente
-  `` `text-${tone}` ``), altrimenti non vengono generate.
-- **Import**: `@core/...` e `@/core/...` verso il Core, `@fuegolab/shared/...` verso i
-  contratti, nome npm per altri pacchetti del workspace. Il plugin **non** importa un altro
-  plugin: i dati incrociati passano da `crossReadDeps` e da tool di sola lettura.
-- **Rotte**: chiama `/api/...` con `credentials: "include"`; il Core monta il tuo sub-router
-  sotto `/api` e non riscrive i path.
+- **Strings**: the catalogue is `web/src/core/i18n/strings.it.ts` and `t()` is typed on its
+  keys. If you want to use `t("notes.appName")`, add the `notes` namespace to the catalogue
+  (`shared`-style: a data file, at most two levels). If you prefer not to touch the Core, keep
+  the strings in a plugin module — but no scattered strings in JSX.
+- **Tailwind**: `@source "../../../../plugins"` in `web/src/core/theme/tokens.css` makes the
+  plugins scanned too. Classes must be literal strings (no `` `text-${tone}` ``), otherwise
+  they are not generated.
+- **Imports**: `@core/...` and `@/core/...` for the Core, `@fuegolab/shared/...` for the
+  contracts, package name for other workspace packages. A plugin does **not** import another
+  plugin: cross data goes through `crossReadDeps` and read-only tools.
+- **Routes**: call `/api/...` with `credentials: "include"`; the Core mounts your sub-router
+  under `/api` and does not rewrite the paths.
 
-### Passo 7 — registrare il plugin
+### Step 7 — register the plugin
 
-Sono due righe di manifest e un comando; nessun file del Core cambia a mano.
+It is two manifest lines and one command; no Core file changes by hand.
 
 ```bash
-# 1. la dipendenza workspace, come farebbe `bun add @fuegolab/plugin-notes`
-#    (nei due package.json: server e web, "workspace:*")
+# 1. the workspace dependency, as `bun add @fuegolab/plugin-notes` would do
+#    (in the two package.json: server and web, "workspace:*")
 bun install
-# 2. i due registry generati
+# 2. the two generated registries
 bun run plugins:gen
 ```
 
-`plugins:gen` stampa l'elenco dei plugin trovati e se i registry sono cambiati. Aggiungi al
-commit **sia** il plugin **sia** i due file generati (`server/src/core/registry/generated.ts`,
-`web/src/apps/generated.ts`), altrimenti il test di allineamento fallisce.
+`plugins:gen` prints the list of plugins found and whether the registries changed. Add to the
+commit **both** the plugin **and** the two generated files
+(`server/src/core/registry/generated.ts`, `web/src/apps/generated.ts`), otherwise the alignment
+test fails.
 
-### Passo 8 — verificare
+### Step 8 — verify
 
 ```bash
-bun run typecheck        # tipi su shared/server/web/cli, plugin inclusi
-bun test                 # suite offline, incluso il confine dei plugin
-bun run gate:fourth-app  # prova su una copia del repo che il Core non sia stato toccato
-bun run db:migrate       # se il plugin ha tabelle
-bun run dev:server       # e `dev:web`, per guardarlo
+bun run typecheck        # types on shared/server/web/cli, plugins included
+bun test                 # offline suite, including the plugin boundary
+bun run gate:fourth-app  # proves on a copy of the repo that the Core was not touched
+bun run db:migrate       # if the plugin has tables
+bun run dev:server       # and `dev:web`, to look at it
 ```
 
-Il gate è la prova del nove: copia il repo in una cartella temporanea, materializza il plugin
-`notes` dalla fixture, esegue `bun install` → `plugins:gen` → `typecheck` → `bun test` e
-fallisce se un solo file sotto `server/src/core/` o `web/src/core/` è cambiato oltre ai due
-generati. Se il tuo plugin richiede modifiche al Core, la domanda giusta è: *è una capacità
-mancante del contratto (e allora va aggiunta al Core, per tutti) o una scorciatoia?*
+The gate is the litmus test: it copies the repo to a temporary folder, materialises the `notes`
+plugin from the fixture, runs `bun install` → `plugins:gen` → `typecheck` → `bun test` and
+fails if a single file under `server/src/core/` or `web/src/core/` changed beyond the two
+generated ones. If your plugin requires changes to the Core, the right question is: *is it a
+missing capability of the contract (and then it must be added to the Core, for everyone) or a
+shortcut?*
 
 ---
 
-### Il confine, in concreto
+### The boundary, in practice
 
-Dichiarare le capability non basta: il confine viene **applicato** in tre punti.
+Declaring the capabilities is not enough: the boundary is **enforced** in three places.
 
-1. **Statico — import graph.** `server/src/core/registry/__tests__/tableBoundary.test.ts` usa
-   `Bun.Transpiler.scanImports` su ogni file di `plugins/<id>/server/**` e fallisce se un
-   plugin importa un altro plugin (invece di passare da `crossReadDeps`) o importa
-   `@core/db/schema` fuori da `schema.ts` (dove serve solo `user.id` per la FK).
-2. **Runtime — scoped db.** Il Core non passa il `db` globale: passa
-   `createScopedPluginDb(db, pluginId, { tables, readTables })`, un `Proxy` sull'istanza
-   Drizzle esistente (nessun ORM nuovo, nessuna connessione in più) che rifiuta
-   `insert`/`update`/`delete` fuori dalle tabelle dichiarate — anche dentro
-   `db.transaction(tx => …)` — con `TableBoundaryError`
-   (`code: TABLE_BOUNDARY_VIOLATION`), e rifiuta letture e join su tabelle non sue.
-   `crossReadDeps` diventano **nomi di tabella in sola lettura**: un bridge dichiarato non
-   diventa mai un permesso di scrittura.
-3. **Registry.** Collisioni di id, tabelle o prefissi di rotta sono errori all'avvio, non
-   warning: due plugin che scrivono la stessa tabella non hanno modo di funzionare, e il
-   momento giusto per saperlo è prima della prima richiesta.
+1. **Static — import graph.** `server/src/core/registry/__tests__/tableBoundary.test.ts` uses
+   `Bun.Transpiler.scanImports` on every file of `plugins/<id>/server/**` and fails if a plugin
+   imports another plugin (instead of going through `crossReadDeps`) or imports `@core/db/schema`
+   outside `schema.ts` (where it is only needed for `user.id` as the FK).
+2. **Runtime — scoped db.** The Core does not pass the global `db`: it passes
+   `createScopedPluginDb(db, pluginId, { tables, readTables })`, a `Proxy` on the existing
+   Drizzle instance (no new ORM, no extra connection) that rejects `insert`/`update`/`delete`
+   outside the declared tables — even inside `db.transaction(tx => …)` — with
+   `TableBoundaryError` (`code: TABLE_BOUNDARY_VIOLATION`), and rejects reads and joins on
+   tables that are not its own. `crossReadDeps` become **read-only table names**: a declared
+   bridge never becomes a write permission.
+3. **Registry.** Collisions of id, tables or route prefixes are startup errors, not warnings:
+   two plugins writing the same table have no way of working, and the right time to know is
+   before the first request.
 
-Residui noti e accettati: l'SQL grezzo (`db.run(sql\`…\`)`, `sqlite.exec`) e le transazioni HITL
-(possedute dal Core) non passano dalla guardia — per questo lo strato statico resta
-obbligatorio.
-
----
-
-### Aggiungere solo un agente a un plugin esistente
-
-Molto meno lavoro, tre modifiche e nessuna rigenerazione:
-
-1. **Server** — una voce in `agents` di `defineBackendApp` (chiave = `id`), con prompt, tool,
-   `toolbox` e `policy`; gli handler HITL nuovi vanno in `hitlHandlers`, con chiavi
-   `<dominio>.<azione>`.
-2. **Web** — una voce in `agents` del manifest, con lo **stesso `id`** (se non coincide, la chat
-   risponde `400 VALIDATION` «Agente non valido»). L'ordine del manifest è quello mostrato
-   nel selettore; sul server il primo agente della mappa è il default quando il client non
-   manda `agentId`.
-3. **Stringhe/nome** — catalogo i18n o modulo del plugin; il badge serve solo se gli agenti
-   sono più di uno.
-
-Se l'agente scrive, serve anche il giro HITL completo (tool → proposta → handler → renderer).
-Un agente che legge soltanto non ha bisogno di nulla di tutto questo.
+Known, accepted residues: raw SQL (`db.run(sql\`…\`)`, `sqlite.exec`) and the HITL transactions
+(owned by the Core) do not go through the guard — which is why the static layer stays
+mandatory.
 
 ---
 
-### Errori tipici
+### Adding only an agent to an existing plugin
 
-| Sintomo | Causa |
+Much less work, three changes and no regeneration:
+
+1. **Server** — an entry in the `agents` of `defineBackendApp` (key = `id`), with prompt,
+   tools, `toolbox` and `policy`; new HITL handlers go in `hitlHandlers`, with keys
+   `<domain>.<action>`.
+2. **Web** — an entry in the manifest's `agents`, with the **same `id`** (if they do not match,
+   the chat answers `400 VALIDATION` "Agente non valido"). The manifest order is what the
+   selector shows; on the server the first agent of the map is the default when the client does
+   not send `agentId`.
+3. **Strings/name** — i18n catalogue or plugin module; the badge is only needed if there is
+   more than one agent.
+
+If the agent writes, the whole HITL cycle is needed too (tool → proposal → handler → renderer).
+An agent that only reads needs none of that.
+
+---
+
+### Typical errors
+
+| Symptom | Cause |
 | --- | --- |
-| Il generato importa un nome che non esiste | Gli export non seguono la convenzione `<cartella>BackendApp` / `create<Cartella>BackendApp`. |
-| `Plugin non conforme: …` all'avvio | Li elenca tutti: `basePath !== "/" + id`, `accent` inesistente, agente senza descrizione, prefisso vuoto. |
-| `Registro plugin non conforme: tabella "x" dichiarata da "a" e da "b"` | Due plugin dichiarano lo stesso prefisso: il confine è esclusivo. |
-| Il plugin non compare nel launcher | Manca la sua `dependencies` in `web/package.json`, oppure non hai rilanciato `plugins:gen`. |
-| `Plugin "x": la rotta "/y" è fuori dai prefissi dichiarati` | `mountRoutes` monta fuori da `routePrefix` (ricorda il prefisso `/api` implicito). |
-| `TableBoundaryError` a runtime | Il service usa una tabella non dichiarata in `schema`, o il `db` globale invece di `options.db`. |
-| `DB in stato ambiguo, alcune tabelle esistono e altre no` | Migration del plugin applicate a metà, o `schema` disallineato dal DB: ripristina il backup e riallinea. |
-| Le classi Tailwind della mia vista non hanno stile | Classe costruita dinamicamente: il `@source` vede solo stringhe letterali. |
-| `t("notes.x")` non compila | La chiave non esiste nel catalogo i18n tipato: aggiungi il namespace o usa un modulo locale. |
-| `bun test` fallisce su `genPluginRegistry` | Hai modificato `plugins/*` senza `bun run plugins:gen` (o hai editato a mano i generati). |
+| The generated file imports a name that does not exist | The exports do not follow the `<folder>BackendApp` / `create<Folder>BackendApp` convention. |
+| `Plugin non conforme: …` at startup | It lists them all: `basePath !== "/" + id`, unknown `accent`, agent without description, empty prefix. |
+| `Registro plugin non conforme: tabella "x" dichiarata da "a" e da "b"` | Two plugins declare the same prefix: the boundary is exclusive. |
+| The plugin does not appear in the launcher | Its `dependencies` is missing in `web/package.json`, or you did not rerun `plugins:gen`. |
+| `Plugin "x": la rotta "/y" è fuori dai prefissi dichiarati` | `mountRoutes` mounts outside `routePrefix` (remember the implicit `/api` prefix). |
+| `TableBoundaryError` at runtime | The service uses a table not declared in `schema`, or the global `db` instead of `options.db`. |
+| `DB in stato ambiguo, alcune tabelle esistono e altre no` | Plugin migrations applied halfway, or `schema` out of sync with the DB: restore the backup and realign. |
+| The Tailwind classes of my view have no style | Dynamically built class: `@source` only sees literal strings. |
+| `t("notes.x")` does not compile | The key does not exist in the typed i18n catalogue: add the namespace or use a local module. |
+| `bun test` fails on `genPluginRegistry` | You modified `plugins/*` without `bun run plugins:gen` (or edited the generated files by hand). |
 
 ---
 
-## Deploy (produzione su `mate`)
+## Deploy (production on `mate`)
 
-Il deploy è Docker Compose: app + officina (`fuegolab-sandbox`) + supervisor che crea un
-container per workspace (`agent-image`, costruito dal `tools` profile). L'app non ha mai
-accesso al socket Docker.
+The deployment is Docker Compose: app + workshop (`fuegolab-sandbox`) + a supervisor that
+spawns one container per workspace (`agent-image`, built from the `tools` profile). The app
+never has access to the Docker socket.
 
-1. Prepara i dati **prima** del primo `up` (altrimenti Docker crea `./data` come `root:root`):
+1. Prepare the data **before** the first `up` (otherwise Docker creates `./data` as `root:root`):
 
 ```bash
 cd /srv/fuegolab
@@ -1051,48 +1050,47 @@ mkdir -p data/{sessions,covers,pi-home,workspaces}
 chown -R "${PUID:-1000}:${PGID:-1000}" data
 ```
 
-2. `.env` da `.env.example`, permessi `600`, fine riga LF, con `BETTER_AUTH_SECRET`
+2. `.env` from `.env.example`, permissions `600`, LF line endings, with `BETTER_AUTH_SECRET`
    (`openssl rand -base64 32`), `INVITE_CODE`, `OPENCODE_API_KEY`, `GOOGLE_BOOKS_API_KEY`,
-   `SANDBOX_TOKEN` (`openssl rand -hex 32`), `SECRETS_KEY` (`openssl rand -hex 32`) e
+   `SANDBOX_TOKEN` (`openssl rand -hex 32`), `SECRETS_KEY` (`openssl rand -hex 32`) and
    `WORKSPACES_HOST_DIR`.
 
 ```bash
 cp .env.example .env && chmod 600 .env && sed -i 's/\r$//' .env
 ```
 
-3. Build e avvio, poi esposizione sulla tailnet alla `:8444` (senza toccare `:443`, `:8443`,
+3. Build and start, then expose on the tailnet at `:8444` (without touching `:443`, `:8443`,
    `:10000`):
 
 ```bash
-docker compose build agent-image          # immagine degli agenti (profilo "tools")
+docker compose build agent-image          # the agents' image ("tools" profile)
 docker compose up -d --build
 sudo tailscale serve --bg --https=8444 3000
 curl -s https://mate.hyena-alphard.ts.net:8444/api/health
 ```
 
-4. Aggiornamento: porta il codice nuovo sul server (il checkout di produzione non ha un remote: `tar`/`rsync`, vedi `docs/spec/06-deploy.md`) e `docker compose up -d --build`. Le migration (Core, poi plugin)
-   girano sincrone all'avvio dentro `server/src/index.ts`, con backup pre-migration
-   automatico se c'è qualcosa da perdere.
+4. Updating: bring the new code to the server (the production checkout has no remote: `tar`/`rsync`, see `docs/spec/06-deploy.md`) and `docker compose up -d --build`. Migrations (Core, then plugins)
+   run synchronously at startup inside `server/src/index.ts`, with an automatic pre-migration
+   backup if there is anything to lose.
 
-5. Backup: mai `cp` a caldo su `app.db` (WAL). A mano:
-   `sqlite3 /srv/fuegolab/data/app.db ".backup /tmp/fuegolab-app.db"`. In automatico:
-   `scripts/backup.sh` + `scripts/fuegolab-backup.service`/`.timer` (7 giornalieri + 4
-   settimanali).
+5. Backup: never `cp` a hot `app.db` (WAL). By hand:
+   `sqlite3 /srv/fuegolab/data/app.db ".backup /tmp/fuegolab-app.db"`. Automatically:
+   `scripts/backup.sh` + `scripts/fuegolab-backup.service`/`.timer` (7 daily + 4 weekly).
 
-Procedura completa, migrazione del nome e note sul ripristino: `docs/spec/06-deploy.md`.
-Backup su Google Drive con `rclone`: skill `backup-drive`.
+Full procedure, hostname migration and restore notes: `docs/spec/06-deploy.md`.
+Backup to Google Drive with `rclone`: the `backup-drive` skill.
 
 ---
 
-## Dove guardare
+## Where to look
 
-- Specifica tecnica per area: `docs/spec/` (`01-core-backend.md`, `08-plugins.md`,
+- Technical specification by area: `docs/spec/` (`01-core-backend.md`, `08-plugins.md`,
   `09-provider.md`, `10-contratti.md`, `06-deploy.md`, `09-soglie-sqlite.md`, …).
-- Mappa di lavoro e ticket aperti: `.scratch/wayfinder/map.md` + `.scratch/wayfinder/tickets/`
+- Working map and open tickets: `.scratch/wayfinder/map.md` + `.scratch/wayfinder/tickets/`
   (`bash .scratch/wayfinder/frontier.sh`).
-- Esempio minimo completo di plugin: `scripts/fixtures/fourth-app/plugins/notes/`.
-- Esempio di plugin con **istanza di default** e `instanceId`: `scripts/fixtures/gate-instance/plugins/journal/`.
-- Modello a istanze (membri, `instanceId`, istanza di default): `docs/spec/08-plugins.md` §«Istanze, membri e `instanceId`».
-- Plugin di riferimento: `plugins/books/` (HITL, rotte, copertine locali), `plugins/fitness/`
-  (due agenti, molte tabelle, motori numerici in TypeScript), `plugins/files/` (agente con
-  workspace e shell, senza tabelle).
+- Complete minimal plugin example: `scripts/fixtures/fourth-app/plugins/notes/`.
+- Example plugin with a **default instance** and `instanceId`: `scripts/fixtures/gate-instance/plugins/journal/`.
+- Instance model (members, `instanceId`, default instance): `docs/spec/08-plugins.md` §"Instances, members and `instanceId`".
+- Reference plugins: `plugins/books/` (HITL, routes, local covers), `plugins/fitness/`
+  (two agents, many tables, numeric engines in TypeScript), `plugins/files/` (agent with
+  workspace and shell, no tables).
