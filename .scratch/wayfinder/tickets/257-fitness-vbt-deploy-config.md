@@ -2,12 +2,12 @@
 id: 257
 title: "Fitness VBT: deploy sul mate, configurazione e smoke end-to-end"
 label: wayfinder:task
-status: open
+status: closed
 assignee: null
 blocked_by: [255]
 milestone: M20
 created: 2026-12-27
-closed: null
+closed: 2026-12-27
 ---
 
 ## Question
@@ -102,3 +102,30 @@ Dipende dal servizio analyzer host di `airpods-vbt` (ticket `airpods-vbt/.scratc
   verificare che i file nuovi (`plugins/fitness/server/vbt*`, migration, build) siano copiati.
 - Directory archivio non scrivibile dall’utente `bun` → upload/analisi falliscono; creare con
   owner corretto prima dello smoke.
+## Resolution
+
+Chiuso il 2026-12-27. Deploy in produzione fatto: immagine costruita sul PC (`docker build`,
+il mate non compila), caricata sul mate (`docker load`), sorgenti sincronizzati in
+`/srv/fuegolab` come copia tar (nessun `git pull`), immagine precedente taggata
+`fuegolab-fuegolab:prev-20261227` per il ritorno. In `/srv/fuegolab/.env` (600, LF) aggiunti
+`AIRPODS_BRIDGE_URL=http://172.22.0.1:8765`, `AIRPODS_BRIDGE_TOKEN`, `VBT_ANALYZER_URL=http://172.22.0.1:8766`,
+`VBT_ANALYZER_TOKEN` (token allineati dai rispettivi `.env`, mai stampati); `/srv/fuegolab/data/vbt`
+creata (uid 1000). Niente `extra_hosts`/`network_mode: host`, nessuna porta nuova.
+`docker compose up -d --no-build fuegolab`: migration applicate con backup pre-migrate
+(`pre-migrate-2026-12-27T16-02-17-404Z.db` e `…T16-08-47-219Z.db`), `fuegolab` healthy,
+`https://mate.hyena-alphard.ts.net:8444/api/health` → `{"ok":true}`, PWA `/` → 200.
+
+**Bug trovato dallo smoke e corretto** (`6941b00`, migration `0032_fitness_vbt_backfill_slug`):
+il backfill della 0031 confrontava `cat:<instance_id>:<slug>`, ma nel DB reale gli id di catalogo
+sono `cat:<chiave>:<slug>` (es. `cat:Ti23…:panca-piana-bilanciere`): 0 esercizi mappati. La 0032
+riconosce lo slug in coda (`cat:%:<slug>`, idempotente) e l'helper TS `backfillCatalogVbtProfiles`
+fa lo stesso; test aggiornati. Dopo il secondo deploy: 20 esercizi mappati sui 6 profili
+(chest_press 5, curl 5, row 4, lateral_raise 2, overhead_press 2, pushdown 2), 30 `null`.
+
+Smoke dal container (senza segreti): bridge `/status` 200 (`device_connected=false`,
+nessun telefono collegato ora), analyzer `/health` 200, `/v1/analyze` autenticato su sessione
+reale `20261225_194748_timer` → 200 `ok`, 10 rep, `rom_reliable=true`; `vbtService.getStatus`
+per un workout_exercise temporaneo → `{available:false, reason:"bridge_offline"}` (corretto senza
+telefono) e per id inesistente → `bad_workout_exercise`; directory `/app/data/vbt` scrivibile da
+`bun` (uid 1000); token assenti nei log. Documentate variabili e smoke in `.env.example` e
+`docs/spec/06-deploy.md`. Prossimo passo: cattura reale dal telefono nel ticket 258.
