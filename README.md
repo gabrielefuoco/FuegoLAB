@@ -63,9 +63,9 @@ use the chat you need `LLM_PROVIDER`, `LLM_MODEL` and `OPENCODE_API_KEY`.
 | Variable | Notes |
 | --- | --- |
 | `PORT`, `DATA_DIR`, `DB_PATH` | Dev defaults: `3000`, `<repo>/data`, `<DATA_DIR>/app.db`. |
-| `BETTER_AUTH_URL`, `TRUSTED_ORIGINS` | Public URL (Tailscale in production) or `http://127.0.0.1:3000` in dev. |
+| `BETTER_AUTH_URL`, `TRUSTED_ORIGINS` | Public URL (Cloudflare Tunnel: `https://lab.gabrielefuoco.dev` in production) or `http://127.0.0.1:3000` in dev. |
 | `BETTER_AUTH_SECRET` | Required, ≥ 32 bytes (`openssl rand -base64 32`). |
-| `SIGNUP_MODE` | `invite` (default) / `closed` / `open`; with `invite` you need `INVITE_CODE` (≥ 12 characters). |
+| `SIGNUP_MODE` | `invite` (default) / `closed` / `open`; with `invite` you need `INVITE_CODE` (≥ 24 characters). |
 | `LLM_PROVIDER`, `LLM_MODEL`, `OPENCODE_API_KEY` | Pi SDK provider used by the agents. |
 | `GOOGLE_BOOKS_API_KEY` | Metadata for the Books plugin. |
 | `SECRETS_KEY` | Server key for **instance secrets** (ticket 208): 32 bytes in hex (`openssl rand -hex 32`) or base64. Optional: without it the server starts, but writing or reading a secret returns a clear error. **If you lose or change it, already-written secrets become unreadable** (they must be reloaded by hand by the owner): back it up together with `.env`, not just the DB. |
@@ -1060,14 +1060,12 @@ chown -R "${PUID:-1000}:${PGID:-1000}" data
 cp .env.example .env && chmod 600 .env && sed -i 's/\r$//' .env
 ```
 
-3. Build and start, then expose on the tailnet at `:8444` (without touching `:443`, `:8443`,
-   `:10000`):
+3. Build and start on the mate (not a git checkout: copy the code into `/srv/fuegolab`), then expose it at **`https://lab.gabrielefuoco.dev`** through Cloudflare Tunnel (`mate`, ingress→`3000`, **no Access**: better-auth login + invite-only registration). Since 2026-12-27 `tailscale serve :8444` is gone:
 
 ```bash
 docker compose build agent-image          # the agents' image ("tools" profile)
 docker compose up -d --build
-sudo tailscale serve --bg --https=8444 3000
-curl -s https://mate.hyena-alphard.ts.net:8444/api/health
+curl -s https://lab.gabrielefuoco.dev/api/health
 ```
 
 4. Updating: bring the new code to the server (the production checkout has no remote: `tar`/`rsync`, see `docs/spec/06-deploy.md`) and `docker compose up -d --build`. Migrations (Core, then plugins)
