@@ -1,5 +1,18 @@
 # FuegoLAB
 
+<p align="center">
+  <img src="https://img.shields.io/badge/Bun-000000?style=for-the-badge&amp;logo=bun&amp;logoColor=white" alt="Bun" />
+  <img src="https://img.shields.io/badge/Hono-E36002?style=for-the-badge&amp;logo=hono&amp;logoColor=white" alt="Hono" />
+  <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&amp;logo=sqlite&amp;logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/React-20232A?style=for-the-badge&amp;logo=react&amp;logoColor=61DAFB" alt="React" /><br/>
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Drizzle-C5F74F?style=flat-square&amp;logo=drizzle&amp;logoColor=black" alt="Drizzle" />
+  <img src="https://img.shields.io/badge/Better%20Auth-000000?style=flat-square&amp;logo=betterauth&amp;logoColor=white" alt="Better Auth" />
+  <img src="https://img.shields.io/badge/Vite-646CFF?style=flat-square&amp;logo=vite&amp;logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=flat-square&amp;logo=tailwindcss&amp;logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker" />
+</p>
+
 Piattaforma multi-agente self-hosted: **un Core solo** (chat multi-sessione, streaming SSE,
 HITL Propose & Commit, auth multi-utente, workspace e sandbox degli agenti) e una serie di
 **plugin** che aggiungono agenti e dominio.
