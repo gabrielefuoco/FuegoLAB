@@ -348,10 +348,11 @@ instance is created with the name **"Studio"** (`inst-studio-<userId>`).
 - **Uploading a source** — files arrive in **`inbox/`** through the Files panel (upload to
   `POST /api/workspace/upload?appId=studio&agentId=insegnante&instanceId=…`): the Teacher has
   the shell (`toolbox.sandbox: true`), so the server accepts **any format** (up to 20 MB) and
-  the agent converts it. Text, markdown and code are read with `read`; `read` does not
-  interpret **PDFs**, they are converted with `bash` (`pdftotext -layout inbox/reti.pdf
-  out/reti.txt` or `pypdf`), and the conversions stay in `out/`/`notes/`. `inbox/` belongs to
-  the user: it is read, not written.
+  the agent works with it. Text, markdown and code are read with `read`; **PDFs, Excel,
+  Word, CSV and other common documents** are extracted to text automatically by the same
+  `read` (`pdftotext -layout inbox/reti.pdf out/reti.txt` or `pypdf` remain available through
+  `bash` for heavier conversions), and conversions stay in `out/`/`notes/`. `inbox/`
+  belongs to the user: it is read, not written.
 - **The Teacher and its skills** — the prompt is short and names two skills, both
   **progressively disclosed** (in the prompt only name, description and path; the body is read
   with `read` when needed):

@@ -11,6 +11,7 @@ import {
 } from "../pi/toolPolicy";
 import { fromContainerWorkspacePath, isInsideWorkspace } from "../workspace/paths";
 import { skillsDirsFor } from "../workspace/skills";
+import { documentKindForPath, extractDocument } from "./documents";
 
 /** Nome dello strumento: è quello di Pi, così i modelli lo conoscono già. */
 export const READ_TOOL = "read";
@@ -165,44 +166,150 @@ function resolveRelativeReadPath(
   return path.join(sandboxDir, requested);
 }
 
+/** Limiti di output del `read` (gli stessi del lettore di Pi: 2000 righe o 50 KB). */
+export const READ_MAX_LINES = 2000;
+export const READ_MAX_BYTES = 50 * 1024;
+
+function textResult(text: string) {
+  return {
+    content: [{ type: "text" as const, text }],
+    details: {},
+  };
+}
+
+function truncateLineByBytes(line: string, maxBytes: number): string {
+  let bytes = 0;
+  let out = "";
+  for (const ch of line) {
+    const size = Buffer.byteLength(ch, "utf8");
+    if (bytes + size > maxBytes) break;
+    out += ch;
+    bytes += size;
+  }
+  return out;
+}
+
+/**
+ * Pagina il testo di un documento come fa il `read` di Pi: `offset` è la riga da cui
+ * partire (1-based), `limit` il numero massimo di righe; il tetto di byte resta 50 KB.
+ * Restituisce anche il messaggio «[N more lines… use offset=M]» per riprendere.
+ */
+export function paginateReadText(
+  text: string,
+  options: { offset?: number; limit?: number } = {},
+): string {
+  const normalized = text.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  const total = lines.length;
+  if (total === 0) return "(file vuoto)";
+  const start = Number.isFinite(options.offset)
+    ? Math.max(1, Math.floor(options.offset as number))
+    : 1;
+  if (start > total) {
+    return `[offset ${start} oltre la fine del file: ${total} righe in totale.]`;
+  }
+  const requestedLimit =
+    typeof options.limit === "number" && Number.isFinite(options.limit)
+      ? Math.max(0, Math.floor(options.limit))
+      : READ_MAX_LINES;
+  const maxLines = Math.min(requestedLimit, READ_MAX_LINES);
+  const selected: string[] = [];
+  let bytes = 0;
+  let lastLine = start - 1;
+  for (let i = start - 1; i < total && selected.length < maxLines; i += 1) {
+    let line = lines[i]!;
+    const newline = selected.length > 0 ? 1 : 0;
+    let size = Buffer.byteLength(line, "utf8") + newline;
+    if (selected.length > 0 && bytes + size > READ_MAX_BYTES) break;
+    if (selected.length === 0 && size > READ_MAX_BYTES) {
+      const clipped = truncateLineByBytes(line, READ_MAX_BYTES);
+      line = `${clipped}… [riga troncata: supera ${READ_MAX_BYTES} byte]`;
+      size = Buffer.byteLength(line, "utf8");
+    }
+    selected.push(line);
+    bytes += size;
+    lastLine = i + 1;
+    if (bytes >= READ_MAX_BYTES) break;
+  }
+  let out = selected.join("\n");
+  const remaining = total - lastLine;
+  if (remaining > 0) {
+    out += `\n\n[${remaining} more lines in file. Use offset=${lastLine + 1} to continue.]`;
+  }
+  return out;
+}
+
+/**
+ * Formati binari che il lettore di Pi **non** interpreta e che il nostro estrattore non
+ * copre: se glieli passassimo, proverebbe a decodificarli come testo e finirebbe
+ * spazzatura nel contesto. Meglio dirlo.
+ */
+const UNREADABLE_EXTENSIONS: Record<string, string> = {
+  ".heic": "immagine HEIC",
+  ".tif": "immagine TIFF",
+  ".tiff": "immagine TIFF",
+  ".avif": "immagine AVIF",
+};
+
+function conversionHint(canBash: boolean): string {
+  return canBash
+    ? "Se serve, posso convertirlo con bash (es. `heif-convert`, `pandoc`, `unzip`) o estrarne il testo."
+    : "Non posso convertirlo con comandi: chiedi all'utente di salvarlo in un formato leggibile (PDF con testo, Excel .xlsx, CSV, Word .docx, testo).";
+}
+
+function unreadableNotice(filePath: string, canBash: boolean): string | null {
+  const ext = path.extname(filePath).toLowerCase();
+  const kind = UNREADABLE_EXTENSIONS[ext];
+  if (!kind) return null;
+  return `Allegato ${kind} (${path.basename(filePath)}): non riesco a leggerne il contenuto. ${conversionHint(canBash)}`;
+}
+
+/** Un file sconosciuto che contiene byte nulli è binario: non va decodificato come testo. */
+function looksBinary(filePath: string): boolean {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(filePath, "r");
+    const buffer = Buffer.alloc(8192);
+    const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    for (let i = 0; i < read; i += 1) {
+      if (buffer[i] === 0) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // niente da fare
+      }
+    }
+  }
+}
+
 export function createSandboxReadTool(params: {
   sandboxDir: string;
   userId: string;
   /** Se presente, l'istanza ha il suo workspace condiviso (note, script, skill). */
   workspaceDir?: string;
+  /** `false` per gli agenti senza shell: il messaggio non promette conversioni con bash. */
+  canBash?: boolean;
 }): CustomToolDefinition[] {
   const base = createReadToolDefinition(params.sandboxDir, {});
-
-/**
- * Formati che il lettore di Pi **non** interpreta: se glieli passassimo, proverebbe a
- * decodificarli come testo e finirebbe spazzatura nel contesto. Meglio dirlo.
- */
-const UNREADABLE_EXTENSIONS: Record<string, string> = {
-  ".heic": "immagine HEIC",
-  ".tiff": "immagine TIFF",
-  ".avif": "immagine AVIF",
-  ".pdf": "PDF",
-  ".zip": "archivio ZIP",
-  ".docx": "documento Word",
-  ".xlsx": "foglio Excel",
-};
-
-function unreadableNotice(filePath: string): string | null {
-  const ext = path.extname(filePath).toLowerCase();
-  const kind = UNREADABLE_EXTENSIONS[ext];
-  if (!kind) return null;
-  return `Allegato ${kind} (${path.basename(filePath)}): non riesco a leggerne il contenuto. Se serve, posso convertirlo con bash (es. \`heif-convert\`, \`pandoc\`, \`unzip\`) o estrarne il testo.`;
-}
+  const canBash = params.canBash ?? true;
 
   return [
     {
       ...base,
       name: READ_TOOL,
       label: CORE_TOOL_LABELS[READ_TOOL],
-      description: `${base.description} Puoi leggere gli allegati dell'utente, i file del workspace (es. \`persone/...\`, \`out/...\`) e le skill (\`skills/<nome>/SKILL.md\`), con percorsi relativi o assoluti.`,
+      description: `${base.description} Puoi leggere gli allegati dell'utente, i file del workspace (es. \`persone/...\`, \`out/...\`) e le skill (\`skills/<nome>/SKILL.md\`), con percorsi relativi o assoluti. PDF, fogli Excel (.xlsx/.xlsm/.ods), documenti Word/OpenDocument (.docx/.odt), presentazioni, CSV/TSV, ZIP ed EPUB vengono estratti in testo automaticamente; per i file lunghi continua con offset/limit.`,
       async execute(...args: Parameters<NonNullable<typeof base.execute>>) {
         const [toolCallId, input, signal, onUpdate, ctx] = args;
-        const requested = (input as { path?: string } | null)?.path;
+        const inputArgs = input as { path?: string; offset?: number; limit?: number } | null;
+        const requested = inputArgs?.path;
         // Il modello vede un solo namespace (`/work/...`, quello di bash): qui lo
         // traduciamo nel path dell'app, così lo stesso path funziona in entrambi i tool.
         const workspaceDir = params.workspaceDir;
@@ -252,7 +359,7 @@ function unreadableNotice(filePath: string): string | null {
           if (recovered === null) {
             throw missingSkillError(String(requested ?? ""), skillRoots);
           }
-          const notice = unreadableNotice(recovered);
+          const notice = unreadableNotice(recovered, canBash);
           if (notice) {
             return {
               content: [{ type: "text" as const, text: notice }],
@@ -338,13 +445,65 @@ function unreadableNotice(filePath: string): string | null {
           return readSkillFallback(skillFallbackKey);
         }
 
-        // Un formato che il lettore non conosce non va decodificato come testo.
-        const notice = unreadableNotice(targetPath);
-        if (notice) {
-          return {
-            content: [{ type: "text" as const, text: notice }],
-            details: {},
-          };
+        if (targetExists) {
+          // PDF, Excel, Word, CSV, testo: il nostro estrattore li rende leggibili anche
+          // senza shell. I file di testo passano di qui per BOM/UTF-16/Windows-1252.
+          const kind = documentKindForPath(targetPath);
+          if (kind) {
+            try {
+              const extracted = await extractDocument(targetPath);
+              if (!extracted.text.trim()) {
+                const reason =
+                  extracted.warning ?? "il file non contiene testo estraibile";
+                return textResult(
+                  `Allegato ${extracted.label} (${path.basename(targetPath)}): non riesco a leggerne il contenuto (${reason}). ${conversionHint(canBash)}`,
+                );
+              }
+              const includeHeader = extracted.family !== "text";
+              let header = "";
+              if (includeHeader) {
+                const parts = [extracted.label, extracted.details]
+                  .filter(Boolean)
+                  .join(", ");
+                header = `[Contenuto estratto da «${path.basename(targetPath)}» — ${parts}]\n`;
+                if (extracted.warning) {
+                  header += `[Avviso: ${extracted.warning}]\n`;
+                }
+                header += "\n";
+              }
+              return textResult(
+                header +
+                  paginateReadText(extracted.text, {
+                    ...(inputArgs?.offset !== undefined
+                      ? { offset: inputArgs.offset }
+                      : {}),
+                    ...(inputArgs?.limit !== undefined
+                      ? { limit: inputArgs.limit }
+                      : {}),
+                  }),
+              );
+            } catch (error) {
+              const reason =
+                error instanceof Error ? error.message : String(error);
+              return textResult(
+                `Allegato ${kind.label} (${path.basename(targetPath)}): non riesco a leggerne il contenuto (${reason}). ${conversionHint(canBash)}`,
+              );
+            }
+          }
+
+          // Un formato che il lettore non conosce non va decodificato come testo.
+          const notice = unreadableNotice(targetPath, canBash);
+          if (notice) return textResult(notice);
+
+          const imageExtensions = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+          if (
+            !imageExtensions.has(path.extname(targetPath).toLowerCase()) &&
+            looksBinary(targetPath)
+          ) {
+            return textResult(
+              `Allegato binario (${path.basename(targetPath)}): non riesco a leggerne il contenuto. ${conversionHint(canBash)}`,
+            );
+          }
         }
         return base.execute!(
           toolCallId,

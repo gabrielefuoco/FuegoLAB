@@ -349,10 +349,11 @@ sono **artefatti** del Core in `studio/<materia>/NN-slug.md` e si leggono nella 
 - **Caricare una fonte** — i file arrivano in **`inbox/`** col pannello File (upload in
   `POST /api/workspace/upload?appId=studio&agentId=insegnante&instanceId=…`): l'Insegnante ha
   la shell (`toolbox.sandbox: true`), quindi il server accetta **qualsiasi formato** (fino a
-  20 MB) e lui lo converte. Testo, markdown e codice li legge con `read`; i **PDF** `read`
-  non li interpreta, si convertono con `bash` (`pdftotext -layout inbox/reti.pdf out/reti.txt`
-  oppure `pypdf`), e le conversioni restano in `out/`/`notes/`. `inbox/` è dell'utente: si
-  legge, non si scrive.
+  20 MB) e lui lo converte. Testo, markdown e codice li legge con `read`; **PDF, Excel,
+  Word, CSV e gli altri documenti comuni** vengono estratti in testo automaticamente dallo
+  stesso `read` (`pdftotext -layout inbox/reti.pdf out/reti.txt` o `pypdf` restano
+  disponibili via `bash` per conversioni più spinte), e le conversioni restano in
+  `out/`/`notes/`. `inbox/` è dell'utente: si legge, non si scrive.
 - **L'Insegnante e le sue skill** — il prompt è breve e nomina due skill, entrambe a
   **divulgazione progressiva** (nel prompt solo nome, descrizione e path; il corpo si legge
   con `read` quando serve):

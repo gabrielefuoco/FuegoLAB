@@ -4,6 +4,7 @@ import {
   ALLOWED_ATTACHMENT_MIME,
   MAX_ATTACHMENT_BYTES,
   extensionForMime,
+  resolveAttachmentMime,
 } from "@fuegolab/shared/attachments";
 import { getDataDir, safeResolveUnder } from "../pi/paths";
 
@@ -71,8 +72,9 @@ export function validateUpload(
     allowAnyType?: boolean;
   } = {},
 ): ValidatedUpload {
-  const declared = input.mime.split(";")[0]?.trim().toLowerCase() ?? "";
-  const mime = declared || "application/octet-stream";
+  // L'estensione corregge i MIME sbagliati/generici del browser (CSV come
+  // `vnd.ms-excel`, `.xlsx` come `octet-stream`, `.jpg` come `image/jpg`).
+  const mime = resolveAttachmentMime(input.filename, input.mime);
   if (!options.allowAnyType && !ALLOWED_ATTACHMENT_MIME[mime]) {
     throw new AttachmentRejected(
       `Tipo di file non ammesso (${mime === "application/octet-stream" ? "sconosciuto" : mime})`,

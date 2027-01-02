@@ -1088,7 +1088,7 @@ export function createTripsTools(
       name: "generate_full_itinerary",
       label: TRIPS_TOOL_LABELS.generate_full_itinerary!,
       description:
-        "Propone un itinerario intero in blocco: giorni con le loro tappe. L'ancora di ogni giorno (anchorName) si geocodifica con Nominatim (pin approssimativo); le tappe NON si geocodificano: passa lat/lng e placeId presi da google_maps_place per ogni tappa che vuoi sulla mappa, altrimenti resta senza coordinate (e il risultato te lo dice). Con replaceExisting i giorni già presenti vengono eliminati nella stessa proposta. Non scrive: prepara una card da confermare. Limiti: 14 giorni, 15 tappe per giorno, 120 passi.",
+        "Propone un itinerario intero in blocco: giorni con le loro tappe. L'ancora di ogni giorno (anchorName) si geocodifica con Nominatim (pin approssimativo); le tappe NON si geocodificano: passa lat/lng e placeId presi da google_maps_place per ogni tappa che vuoi sulla mappa, altrimenti resta senza coordinate (e il risultato te lo dice). Con replaceExisting i giorni già presenti vengono eliminati nella stessa proposta. Non scrive: prepara una card da confermare. Limiti: 14 giorni, 30 tappe per giorno, 200 passi.",
       parameters: GenerateFullItineraryParamsSchema,
       async execute(
         _toolCallId: string,

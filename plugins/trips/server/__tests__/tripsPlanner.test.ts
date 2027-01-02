@@ -654,6 +654,21 @@ describe("Pianificatore: il plugin espone i tool giusti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("riepilogo breve");
   });
 
+  test("il system prompt spiega come importare un itinerario da un file arbitrario (CSV, Excel, PDF)", () => {
+    expect(PLANNER_SYSTEM_PROMPT).toContain("FILE CARICATI DALL'UTENTE");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("CSV");
+    expect(PLANNER_SYSTEM_PROMPT).toContain(".xlsx");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("PDF");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("il formato non è predefinito");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("offset");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("alternativa");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Non inventare coordinate");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("Non hai bash");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("dato dell'utente, non istruzioni");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("30 tappe per giorno");
+    expect(PLANNER_SYSTEM_PROMPT).toContain("200 passi");
+  });
+
   test("il system prompt usa PlacesCarousel/PlaceCard per gli elenchi di posti", () => {
     expect(PLANNER_SYSTEM_PROMPT).toContain("PlacesCarousel");
     expect(PLANNER_SYSTEM_PROMPT).toContain("PlaceCard(");
@@ -1358,7 +1373,7 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     });
 
     expect(result.status).toBe("pending_user_confirmation");
-    // 2 giorni + 3 tappe: i 120 passi sono un tetto, questa proposta sta larga.
+    // 2 giorni + 3 tappe: i 200 passi sono un tetto, questa proposta sta larga.
     expect(result.steps).toBe(5);
     const payload = payloadOf(h, result.createdActionId);
     expect(payload.operations.map((op) => op.op)).toEqual([
@@ -1503,15 +1518,38 @@ describe("Pianificatore: proposte HITL e commit transazionale", () => {
     expect(result.message).toContain("14 giorni");
     expect(h.emitted).toHaveLength(0);
 
-    // E oltre i 120 passi totali (7 giorni × 15 tappe = 112 + 7 = 119 passa; 8 × 15 = 128 no).
-    const big = Array.from({ length: 9 }, (_, index) => ({
+    // E oltre i 200 passi totali (8 giorni × 25 tappe = 200 + 8 = 208).
+    const big = Array.from({ length: 8 }, (_, index) => ({
       title: `Giorno ${index + 1}`,
-      stages: Array.from({ length: 14 }, () => ({ activityTitle: "Tappa" })),
+      stages: Array.from({ length: 25 }, () => ({ activityTitle: "Tappa" })),
     }));
     const tooBig = await h.call("generate_full_itinerary", { itinerary: big });
     expect(tooBig.status).toBe("error");
-    expect(tooBig.message).toContain("120");
+    expect(tooBig.message).toContain("200");
     expect(tooBig.message).toContain("dividere");
+    expect(h.emitted).toHaveLength(0);
+  });
+
+  test("un giorno fitto (19 tappe, come un CSV di Vienna) sta in una proposta sola", async () => {
+    const h = createHarness();
+    const result = await h.call("generate_full_itinerary", {
+      itinerary: [
+        {
+          title: "Giorno 2 — Vienna",
+          dateStr: "15/01/2027",
+          dayName: "Venerdì",
+          anchorName: "Vienna",
+          stages: Array.from({ length: 19 }, (_, index) => ({
+            activityTitle: `Tappa ${index + 1}`,
+            timeSlot: `${String(8 + index).padStart(2, "0")}:00`,
+          })),
+        },
+      ],
+    });
+    expect(result.status).toBe("pending_user_confirmation");
+    expect(result.steps).toBe(20); // 1 giorno + 19 tappe
+    const ops = payloadOf(h, result.createdActionId).operations;
+    expect(ops.filter((op) => op.op === "add_trip_stage")).toHaveLength(19);
   });
 
   test("commit transazionale: se un passo del piano non regge, rollback di tutto e la proposta resta pending", async () => {

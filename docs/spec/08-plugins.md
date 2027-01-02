@@ -387,8 +387,9 @@ selezione → chat, istanze — è del Core.
 ### Le fonti e le lezioni
 
 - Le fonti si caricano in `inbox/` (`POST /api/workspace/upload`), un formato qualunque:
-  l'agente ha la shell. Testo e markdown si leggono con `read`; i PDF no (`read` li elenca fra
-  i non leggibili) → `bash` col sandbox (`pdftotext -layout inbox/reti.pdf out/reti.txt` o
+  l'agente ha la shell. Testo, markdown e i documenti comuni (PDF, Excel, Word, CSV)
+  si leggono con `read`, che li estrae in testo automaticamente; per conversioni più
+  spinte resta `bash` col sandbox (`pdftotext -layout inbox/reti.pdf out/reti.txt` o
   `pypdf`), conversione in `out/`/`notes/`.
 - Le lezioni sono **artefatti**: `studio/<materia>/NN-slug.md` con il frontmatter
   (`title`, `date`, `tags`, `status: bozza` di default, `order: NN`), scritto con `write` e
@@ -814,7 +815,23 @@ Il filtro sui tipi vive **nel server** ed è deciso dal `toolbox` dell'agente de
   con bash può convertirlo, estrarlo o ispezionarlo (`pandoc`, `ffmpeg`, `unzip`,
   `heif-convert`). Il limite di 20 MB per file resta.
 - altrimenti → vale la lista di `shared/src/attachments.ts` (immagini comuni, PDF, testo,
-  csv, json, zip, office). Un `.exe` viene rifiutato con 415.
+  CSV/TSV, JSON, YAML/XML/HTML, ZIP, Office/OpenDocument, presentazioni, EPUB, RTF,
+  calendari). Un `.exe` viene rifiutato con 415.
+
+Il MIME **si normalizza dall'estensione** (`resolveAttachmentMime`): su Windows un CSV di
+Excel arriva come `application/vnd.ms-excel`, un `.xlsx` come `application/octet-stream`,
+un `.jpg` come `image/jpg`. Se l'estensione è nota vale il suo MIME canonico, sia nella
+chat sia nell'upload del workspace (`/api/workspace/upload`); un file senza estensione
+resta al MIME dichiarato.
+
+Senza shell il `read` del Core **estrae il testo** dai documenti comuni
+(`server/src/core/attachments/documents.ts`): PDF (`unpdf`), `.xlsx/.xlsm`, `.docx`,
+`.odt/.ods`, `.pptx`, `.epub`, ZIP (elenco), RTF e testo in UTF-8/UTF-16/Windows-1252;
+CSV/TSV dicono anche il delimitatore. I formati legacy `.xls/.doc/.ppt` rispondono con un
+messaggio che chiede di salvarli come `.xlsx/.docx/PDF`. Oltre 50 KB o 2000 righe si
+continua con `offset`/`limit`. Così anche un agente senza `bash` (come il Pianificatore di
+Viaggi) legge i file caricati; se il formato non è leggibile il messaggio non promette
+conversioni con bash ma chiede all'utente di convertirlo.
 
 Nel manifest web l'agente dichiara `attachments: "any"` solo per far sì che il **selettore
 di file del browser** non filtri: è una comodità, non un permesso. Togliendolo, il server

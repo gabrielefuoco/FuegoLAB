@@ -186,6 +186,24 @@ describe("workspace — file", () => {
     expect((await send("books", "application/x-msdownload")).status).toBe(415);
     expect((await send("files", "application/x-msdownload")).status).toBe(404); // agente non in quell'app
   });
+
+  test("un CSV di Excel (mime sbagliato) passa senza shell e finisce in inbox", async () => {
+    seedAgent("librarian");
+    const body = new FormData();
+    body.append(
+      "file",
+      new File(["Giorno;Nome\nGiovedì;Duomo\n"], "itinerario.csv", {
+        type: "application/vnd.ms-excel",
+      }),
+    );
+    const res = await makeApp().request(
+      "/api/workspace/upload?appId=books&agentId=librarian&instanceId=inst-1",
+      { method: "POST", body },
+    );
+    expect(res.status).toBe(201);
+    const inbox = path.join(dataDir, "workspaces/inst-1/inbox");
+    expect(fs.readFileSync(path.join(inbox, "itinerario.csv"), "utf8")).toContain("Duomo");
+  });
 });
 
 describe("workspace — spazio usato (nessuna quota)", () => {

@@ -23,10 +23,16 @@ import type { TripsService } from "./tripsService";
  *   rollback: o il piano entra tutto, o niente.
  */
 
-/** Tetti di una singola proposta: oltre, l'agente deve spezzare la richiesta. */
-export const MAX_PLAN_OPERATIONS = 120;
+/**
+ * Tetti di una singola proposta: oltre, l'agente deve spezzare la richiesta.
+ *
+ * 30 tappe per giorno e 200 passi tengono dentro anche un itinerario importato da un
+ * file fitto (es. Vienna: 19 tappe il venerdì, 52 righe in tutto) in una proposta sola;
+ * la card mostra comunque le prime 24 righe e riassume il resto.
+ */
+export const MAX_PLAN_OPERATIONS = 200;
 export const MAX_PLAN_DAYS = 14;
-export const MAX_PLAN_STAGES_PER_DAY = 15;
+export const MAX_PLAN_STAGES_PER_DAY = 30;
 export const MAX_PLAN_SUMMARY_CHARS = 300;
 
 /** Un punto sulla mappa, se le coordinate ci sono e sono valide. */

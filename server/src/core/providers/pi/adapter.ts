@@ -1401,6 +1401,7 @@ export class PiSessionHost implements ProviderHost {
         sandboxDir: this.sandboxDir,
         userId,
         workspaceDir,
+        canBash: sandboxBashEnabled,
       }),
       ...createHitlTools({
         ctx: toolCtx,

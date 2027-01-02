@@ -30,7 +30,13 @@ export function previewKind(mime: string, filename = ""): PreviewKind | null {
   // `image/svg+xml` comincia per `image/` ma è un documento: niente anteprima attiva.
   if (normalizzato.startsWith("image/") && normalizzato !== "image/svg+xml") return "image";
   if (normalizzato.startsWith("text/")) return "text";
-  if (normalizzato === "application/json") return "text";
+  if (
+    normalizzato === "application/json" ||
+    normalizzato === "application/yaml" ||
+    normalizzato === "application/xml"
+  ) {
+    return "text";
+  }
   // Il selettore di file di sistema a volte manda un mime generico: decide l'estensione.
   if (normalizzato === "" || normalizzato === "application/octet-stream") {
     const estensione = estensioneDi(filename);

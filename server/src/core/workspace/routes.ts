@@ -13,7 +13,7 @@ import { roleOf } from "../instances/membership";
 import { getBackendApp as defaultGetBackendApp } from "../registry";
 import { workspaceDirFor, isInsideWorkspace } from "./paths";
 import { workspaceUsage } from "./usage";
-import { ALLOWED_MIME, MAX_ATTACHMENT_BYTES, sanitizeFilename } from "../attachments/storage";
+import { AttachmentRejected, validateUpload } from "../attachments/storage";
 
 export interface WorkspaceRoutesDeps {
   db?: typeof defaultDb;
@@ -217,19 +217,24 @@ export function createWorkspaceRoutes(deps: WorkspaceRoutesDeps = {}): Hono<AppE
     }
 
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (bytes.byteLength === 0) return jsonError(c, "VALIDATION", "Il file è vuoto", 400);
-    if (bytes.byteLength > MAX_ATTACHMENT_BYTES) {
-      return jsonError(c, "VALIDATION", "File troppo grande", 413);
-    }
-
-    const declared = file.type.split(";")[0]?.trim().toLowerCase() || "application/octet-stream";
-    if (!allowAnyType && declared !== "application/octet-stream" && !ALLOWED_MIME[declared]) {
-      return jsonError(c, "VALIDATION", `Tipo di file non ammesso (${declared})`, 415);
+    let validated;
+    try {
+      // La stessa validazione degli allegati della chat: MIME canonico dall'estensione
+      // (un CSV di Excel arriva come `vnd.ms-excel`), vuoto e tetto di 20 MB.
+      validated = validateUpload(
+        { filename: file.name, mime: file.type, bytes },
+        { allowAnyType },
+      );
+    } catch (error) {
+      if (error instanceof AttachmentRejected) {
+        return jsonError(c, "VALIDATION", error.message, error.status);
+      }
+      throw error;
     }
 
     const inbox = path.join(workspaceDir, "inbox");
     fs.mkdirSync(inbox, { recursive: true });
-    const name = sanitizeFilename(file.name);
+    const name = validated.filename;
     // Mai sovrascrivere un file esistente: si aggiunge un suffisso.
     let target = path.join(inbox, name);
     let counter = 1;

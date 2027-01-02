@@ -532,6 +532,31 @@ describe("tipi ammessi: dipende dall'agente", () => {
     expect(res.status).toBe(201);
   });
 
+  test("CSV con MIME sbagliato (Excel) o assente diventa text/csv e passa senza shell", async () => {
+    for (const type of ["application/vnd.ms-excel", "", "text/plain"]) {
+      const res = await uploadWith(booksApp, "itinerario.csv", type);
+      expect(res.status).toBe(201);
+      const { attachment } = (await res.json()) as { attachment: { mime: string } };
+      expect(attachment.mime).toBe("text/csv");
+      await db.delete(chatSessions);
+    }
+  });
+
+  test("xlsx/xlsm/ods/pdf passano senza shell; .xls legacy sì, ma il lettore lo spiega", async () => {
+    const xlsx = await uploadWith(
+      booksApp,
+      "itinerario.xlsx",
+      "application/octet-stream",
+    );
+    expect(xlsx.status).toBe(201);
+    const { attachment } = (await xlsx.json()) as { attachment: { mime: string } };
+    expect(attachment.mime).toBe(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    await db.delete(chatSessions);
+    expect((await uploadWith(booksApp, "foglio.ods", "application/octet-stream")).status).toBe(201);
+  });
+
   test("mime assente diventa octet-stream e, con la shell, è accettato", async () => {
     const res = await uploadWith(filesApp, "senza-estensione", "");
     expect(res.status).toBe(201);

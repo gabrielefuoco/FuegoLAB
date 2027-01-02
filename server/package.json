@@ -33,7 +33,8 @@
     "drizzle-orm": "0.45.4",
     "hono": "5.0.0",
     "pi-web-access": "~0.48.0",
-    "typebox": "1.4.8"
+    "typebox": "1.4.8",
+    "unpdf": "^1.9.1"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
